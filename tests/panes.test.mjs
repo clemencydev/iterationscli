@@ -17,7 +17,7 @@ import {
 } from "../lib/panes.ts"
 import { execute, initialWorkspace, resolveView } from "../lib/alpha.ts"
 
-const VIEWS = ["terminal", "board", "canvas", "stats"]
+const VIEWS = ["terminal", "board", "whiteboard", "stats"]
 const views = (layout) => leaves(layout).map((pane) => pane.view)
 const start = () => leaf("terminal", "main")
 
@@ -31,19 +31,19 @@ test("splitting puts the new pane on the side asked for", () => {
   assert.equal(below.direction, "column")
   assert.deepEqual(views(below), ["terminal", "board"])
   // Splitting a pane inside a split nests.
-  const nested = splitPane(right, "b", "top", leaf("canvas", "c"))
-  assert.deepEqual(views(nested), ["terminal", "canvas", "board"])
+  const nested = splitPane(right, "b", "top", leaf("whiteboard", "c"))
+  assert.deepEqual(views(nested), ["terminal", "whiteboard", "board"])
   assert.equal(nested.b.direction, "column")
 })
 
 test("closing a pane gives its space to the neighbour; the last pane stays", () => {
   const two = splitPane(start(), "main", "right", leaf("board", "b"))
-  const three = splitPane(two, "b", "bottom", leaf("canvas", "c"))
-  assert.deepEqual(views(closePane(three, "b")), ["terminal", "canvas"])
+  const three = splitPane(two, "b", "bottom", leaf("whiteboard", "c"))
+  assert.deepEqual(views(closePane(three, "b")), ["terminal", "whiteboard"])
   assert.deepEqual(closePane(two, "b"), start())
   assert.deepEqual(closePane(start(), "main"), start())
   assert.equal(closePane(two, "nope"), two)
-  assert.deepEqual(views(onlyPane(three, "c")), ["canvas"])
+  assert.deepEqual(views(onlyPane(three, "c")), ["whiteboard"])
 })
 
 test("dividers move within limits and leave the rest of the tree alone", () => {
@@ -65,8 +65,8 @@ test("a view is only ever shown once: placing it again moves it", () => {
   placed = placeView(layout, "board", "main", "left")
   assert.deepEqual(views(placed.layout), ["board", "terminal"])
   // Dropped in the middle of a pane, a view replaces what it shows.
-  placed = placeView(layout, "canvas", "main", "center")
-  assert.deepEqual(views(placed.layout), ["canvas", "board"])
+  placed = placeView(layout, "whiteboard", "main", "center")
+  assert.deepEqual(views(placed.layout), ["whiteboard", "board"])
   assert.equal(placed.id, "main")
   // Dropping a pane on itself changes nothing.
   assert.equal(placeView(layout, "terminal", "main", "bottom").layout, layout)
@@ -90,7 +90,7 @@ test("a drop lands on the nearest edge, or the centre", () => {
 
 test("F6 walks the panes in reading order and wraps", () => {
   const two = splitPane(start(), "main", "right", leaf("board", "b"))
-  const three = splitPane(two, "b", "bottom", leaf("canvas", "c"))
+  const three = splitPane(two, "b", "bottom", leaf("whiteboard", "c"))
   assert.equal(nextLeaf(three, "main").id, "b")
   assert.equal(nextLeaf(three, "c").id, "main")
   assert.equal(nextLeaf(three, "main", -1).id, "c")
@@ -110,7 +110,7 @@ test("a saved layout is only restored when it is sound", () => {
 test("vsplit, hsplit, close and only describe layout changes; views have nicknames", () => {
   const w = initialWorkspace()
   assert.deepEqual(execute(w, "vsplit board").pane, { op: "split", direction: "row", view: "board" })
-  assert.deepEqual(execute(w, "hsplit whiteboard").pane, { op: "split", direction: "column", view: "canvas" })
+  assert.deepEqual(execute(w, "hsplit whiteboard").pane, { op: "split", direction: "column", view: "whiteboard" })
   // No view: an empty pane that asks.
   assert.deepEqual(execute(w, "vsplit").pane, { op: "split", direction: "row", view: null })
   // `split` is the older name for vsplit.
@@ -121,7 +121,8 @@ test("vsplit, hsplit, close and only describe layout changes; views have nicknam
   assert.throws(() => execute(w, "vsplit nowhere"), /no such view: nowhere/)
   assert.throws(() => execute(w, "close"), /close <view>/)
   assert.equal(resolveView("Customize"), "settings")
-  assert.equal(resolveView("notes"), "canvas")
+  assert.equal(resolveView("canvas"), "whiteboard")
+  assert.equal(resolveView("notes"), "whiteboard")
   assert.equal(resolveView("board"), "board")
   assert.equal(resolveView("xyz"), undefined)
   assert.equal(execute(w, "cd statistics").go, "stats")

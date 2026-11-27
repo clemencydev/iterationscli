@@ -40,10 +40,10 @@ import {
   objectBox,
   withGroups,
   type Box,
-  type CanvasSelection,
+  type WhiteboardSelection,
   type Direction,
   type SelectionAction,
-} from "@/lib/canvas-selection"
+} from "@/lib/whiteboard-selection"
 
 const ARROW_KEYS: Record<string, Direction> = {
   ArrowLeft: "left",
@@ -61,7 +61,7 @@ const CREATE: [WhiteboardObject["kind"], string, string][] = [
   [
     "link",
     "Ticket",
-    "Add a ticket link. Clicking it opens the ticket beside the canvas",
+    "Add a ticket link. Clicking it opens the ticket beside the whiteboard",
   ],
   ["file", "File", "Add a file from the explorer"],
 ]
@@ -137,7 +137,7 @@ export default function Whiteboard({
   onSize: (size: { width: number; height: number }) => void
   focusItem?: { id: string; request: number } | null
   onSelectionAction: (
-    selected: CanvasSelection,
+    selected: WhiteboardSelection,
     action: SelectionAction
   ) => void
 }) {
@@ -146,7 +146,7 @@ export default function Whiteboard({
   const [tool, setTool] = useState<"select" | "pen" | "hand" | "eraser">(
     "select"
   )
-  const [picked, setChosen] = useState<CanvasSelection>(emptySelection)
+  const [picked, setChosen] = useState<WhiteboardSelection>(emptySelection)
   // Picking one stroke of a drawing picks the whole drawing.
   const chosen = useMemo(() => withGroups(strokes, picked), [strokes, picked])
   /** Item a connection is being drawn from, while its other end is chosen. */
@@ -158,6 +158,11 @@ export default function Whiteboard({
   const erasedRef = useRef(new Set<string>())
   const [comment, setComment] = useState("")
   const preview = moveItems(objects, strokes, chosen, offset.dx, offset.dy)
+  // Paint arrows above the cards so connected ends can be grabbed at card edges.
+  const paintedObjects = [
+    ...preview.objects.filter((item) => item.kind !== "arrow"),
+    ...preview.objects.filter((item) => item.kind === "arrow"),
+  ]
   const selectedBounds = selectionBox(preview.objects, preview.strokes, chosen)
   const selectedItems = [
     ...objects.filter((o) => chosen.objects.includes(o.id)),
@@ -449,7 +454,15 @@ export default function Whiteboard({
         onPointerDownCapture={(e) => {
           if (gesture.current || (e.button !== 0 && e.button !== 1)) return
           const target = e.target as Element
-          const middleItem = e.button === 1 && target.closest("[data-board-item]")?.getAttribute("data-board-item")
+          const itemId = target.closest("[data-board-item]")?.getAttribute("data-board-item")
+          const grip = target.getAttribute("data-arrow-grip")
+          if (e.button === 0 && itemId && grip &&
+              (grip !== "line" || tool === "select" || tool === "hand")) {
+            setChosen({ objects: [itemId], strokes: [] })
+            setTool("select")
+            return
+          }
+          const middleItem = e.button === 1 && itemId
           const middleStroke = e.button === 1 && target.closest("[data-board-stroke]")?.getAttribute("data-board-stroke")
           const moving = middleItem || middleStroke || !!target.closest("[data-selection-move]")
           if (middleItem || middleStroke) {
@@ -601,9 +614,10 @@ export default function Whiteboard({
             strokeLinecap="round"
             strokeLinejoin="round"
           />
-          {preview.objects.map((item) => (
+          {paintedObjects.map((item) => (
             <BoardObject
               key={item.id}
+              selected={chosen.objects.includes(item.id)}
               item={resolveArrow(item, preview.objects)}
               zoom={camera.zoom}
               tasks={tasks}
@@ -725,7 +739,7 @@ export default function Whiteboard({
         <button
           aria-expanded={notesOpen}
           onClick={() => setNotesOpen(!notesOpen)}
-          title="Canvas notes"
+          title="Whiteboard notes"
         >
           <BoardIcon name="document" /> <span>Notes</span>
         </button>
@@ -1077,10 +1091,10 @@ export default function Whiteboard({
       {notesOpen && (
         <aside
           className={`${styles.hud} ${styles.notes}`}
-          aria-label="Canvas notes"
+          aria-label="Whiteboard notes"
         >
           <div>
-            <strong>Canvas notes</strong>
+            <strong>Whiteboard notes</strong>
             <button
               aria-label="Close notes"
               onClick={() => setNotesOpen(false)}
@@ -1089,7 +1103,7 @@ export default function Whiteboard({
             </button>
           </div>
           <textarea
-            aria-label="Canvas notes"
+            aria-label="Whiteboard notes"
             value={notes}
             onChange={(e) => {
               onNotes(e.target.value)
@@ -1111,7 +1125,7 @@ export default function Whiteboard({
       <div
         className={`${styles.hud} ${styles.zoom}`}
         role="group"
-        aria-label="Canvas zoom"
+        aria-label="Whiteboard zoom"
       >
         <button
           aria-label="Zoom out"

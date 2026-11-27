@@ -405,6 +405,12 @@
   border-top: 1px solid var(--line);
   gap: 6px;
 }
+.previewSize {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.previewSize input { width: 6rem; }
 .transport code {
   margin: 0 6px;
   font-size: 12px;
@@ -577,6 +583,10 @@
   cursor: grab;
 }
 .clip[data-clip-index], .textBar { cursor: grab; }
+.clip[data-selected], .sequence > div[data-selected] {
+  outline: 2px solid var(--foreground);
+  outline-offset: -2px;
+}
 .clip[data-drop], .sequence > div[data-drop] { outline: 2px solid var(--alpha-accent); outline-offset: -2px; }
 .sequence > div[data-dragging] { opacity: .55; }
 .annotator .sequence button { padding: 3px 6px; font-size: 11px; }
@@ -594,28 +604,28 @@
   color: var(--foreground);
   background: var(--surface);
 }
-.canvasPlayer {
+.whiteboardPlayer {
   display: flex;
   flex-direction: column;
   width: 100%;
   min-height: 0;
 }
-.canvasPlayer .stage {
+.whiteboardPlayer .stage {
   padding: 0;
   background: #000;
 }
-.canvasPlayer .caption { pointer-events: none; }
-.canvasTransport {
+.whiteboardPlayer .caption { pointer-events: none; }
+.whiteboardTransport {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 4px 10px 4px 6px;
   background: var(--surface);
 }
-.canvasTransport input {
+.whiteboardTransport input {
   flex: 1;
   min-width: 0;
   accent-color: var(--alpha-accent);
 }
-.canvasTransport small { white-space: nowrap; }
-.canvasStatus { align-self: center; margin: auto; padding: 8px; }
+.whiteboardTransport small { white-space: nowrap; }
+.whiteboardStatus { align-self: center; margin: auto; padding: 8px; }

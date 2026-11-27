@@ -32,7 +32,7 @@ import {
   isHexColor,
   isWorkspace,
   linkObjectToTask,
-  ticketCanvasItems,
+  ticketWhiteboardItems,
   mergeProposal,
   normalizeWorkspace,
   parseProposals,
@@ -67,7 +67,7 @@ import styles from "./workspace.module.css"
 import { useTheme } from "next-themes"
 import Link from "next/link"
 import Whiteboard from "./Whiteboard"
-import { applySelection } from "@/lib/canvas-selection"
+import { applySelection } from "@/lib/whiteboard-selection"
 import Menu from "./Menu"
 import TrendChart from "./TrendChart"
 import ShellTerminal, { type LogEntry } from "./ShellTerminal"
@@ -146,7 +146,7 @@ const STORAGE = "iterationscli.alpha.v1"
 const names: Record<View, string> = {
   terminal: "Terminal",
   board: "Task board",
-  canvas: "Canvas",
+  whiteboard: "Whiteboard",
   files: "Files",
   annotate: "Annotate",
   latex: "LaTeX",
@@ -158,7 +158,7 @@ const names: Record<View, string> = {
 const icons: Record<View, string> = {
   terminal: ">_",
   board: "▤",
-  canvas: "✳",
+  whiteboard: "✳",
   files: "❏",
   annotate: "✎",
   latex: "∑",
@@ -264,7 +264,7 @@ export default function Workspace() {
   const popupPrompt = useRef<HTMLInputElement>(null)
   const [notice, setNotice] = useState("")
   const [selected, setSelected] = useState<string | null>(null)
-  const [canvasFocus, setCanvasFocus] = useState<{
+  const [whiteboardFocus, setWhiteboardFocus] = useState<{
     id: string
     request: number
   } | null>(null)
@@ -316,7 +316,9 @@ export default function Workspace() {
             past.filter((line) => typeof line === "string").slice(-200)
           )
         const saved: unknown = JSON.parse(
-          localStorage.getItem(LAYOUT_STORAGE) ?? "null"
+          localStorage.getItem(LAYOUT_STORAGE) ?? "null",
+          // Layouts saved before the Whiteboard rename used "canvas".
+          (key, value) => key === "view" && value === "canvas" ? "whiteboard" : value
         )
         if (isLayout(saved, VIEWS)) {
           const shown = leaves(saved)
@@ -741,8 +743,8 @@ export default function Workspace() {
     )
     return imported ? ids : []
   }
-  /** Puts a file on the canvas, sized to the picture when it is one. */
-  const placeOnCanvas = (fileId: string) =>
+  /** Puts a file on the whiteboard, sized to the picture when it is one. */
+  const placeOnWhiteboard = (fileId: string) =>
     change((current) => {
       const file = (current.files ?? []).find((f) => f.id === fileId)
       const added = addWhiteboardObject(current, "file", "", boardCenter())
@@ -766,7 +768,7 @@ export default function Workspace() {
             : o
         ),
       }
-    }, "Placed on the canvas.")
+    }, "Placed on the whiteboard.")
   // Workspace-wide keys. The listener is registered once, so it reaches the
   // current state through this ref.
   const keys = useRef({
@@ -1021,7 +1023,7 @@ export default function Workspace() {
       // terminal window floats over the views, so there the view just opens.
       const here = !terminalOpen && focused.view === "terminal"
       if (result.view) {
-        // `tab` asks to go there. Anything else (adding to the canvas, say)
+        // `tab` asks to go there. Anything else (adding to the whiteboard, say)
         // only wants the view on screen, so it opens beside the terminal.
         if (here && !/^tab\b/i.test(input)) {
           if (!findView(layout, result.view))
@@ -1479,17 +1481,17 @@ export default function Workspace() {
         </div>
         <h2>
           Linked whiteboard items{" "}
-          <small>{ticketCanvasItems(w, task.id).length}</small>
+          <small>{ticketWhiteboardItems(w, task.id).length}</small>
         </h2>
-        <div className={styles.canvasLinks}>
-          {ticketCanvasItems(w, task.id).map((item) => (
+        <div className={styles.whiteboardLinks}>
+          {ticketWhiteboardItems(w, task.id).map((item) => (
             <button
               key={item.id}
               onClick={() => {
                 setSelected(null)
-                open("canvas")
+                open("whiteboard")
                 setSplitTask(task.id)
-                setCanvasFocus({ id: item.id, request: Date.now() })
+                setWhiteboardFocus({ id: item.id, request: Date.now() })
               }}
             >
               <span>{item.kind}</span>
@@ -1497,9 +1499,9 @@ export default function Workspace() {
               <span>Locate ↗</span>
             </button>
           ))}
-          {!ticketCanvasItems(w, task.id).length && (
+          {!ticketWhiteboardItems(w, task.id).length && (
             <p className={styles.hint}>
-              Link a canvas item to this ticket to see it here automatically.
+              Link a whiteboard item to this ticket to see it here automatically.
             </p>
           )}
         </div>
@@ -1657,25 +1659,6 @@ export default function Workspace() {
             Needs submission ({pending.length})
           </button>
         </div>
-        <form
-          className={styles.inlineForm}
-          onSubmit={(e) => {
-            e.preventDefault()
-            const title = formText(e, "title")
-            if (title) {
-              change((w) => addTask(w, title), "Task created.")
-              e.currentTarget.reset()
-            }
-          }}
-        >
-          <input
-            name="title"
-            required
-            aria-label="New task title"
-            placeholder="What needs doing?"
-          />
-          <button className={styles.primary}>+ Add task</button>
-        </form>
         <div className={styles.board}>
           {w.columns.map((column) => {
             const fallback = w.columns.find((c) => c !== column)
@@ -1898,6 +1881,24 @@ export default function Workspace() {
                       ))}
                   </div>
                 )}
+                <form
+                  className={styles.inlineForm}
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    const title = formText(e, "title")
+                    if (title && change((w) => addTask(w, title, column), "Task created.")) {
+                      e.currentTarget.reset()
+                    }
+                  }}
+                >
+                  <input
+                    name="title"
+                    required
+                    aria-label={`New task title in ${column}`}
+                    placeholder="What needs doing?"
+                  />
+                  <button className={styles.primary} aria-label={`Add task to ${column}`}>+ Add task</button>
+                </form>
               </div>
             )
           })}
@@ -2106,10 +2107,10 @@ export default function Workspace() {
       </section>
     )
   }
-  function canvas() {
+  function whiteboard() {
     return (
       <Whiteboard
-        focusItem={canvasFocus}
+        focusItem={whiteboardFocus}
         groups={w.groups ?? []}
         onConnect={(from, to) =>
           change((w) => linkItems(w, from, to), "Connected. Select the arrow to change its ends.")
@@ -2117,7 +2118,7 @@ export default function Workspace() {
         onSelectionAction={(selected, action) =>
           change(
             (w) => applySelection(w, selected, action),
-            `Canvas ${action.type} saved. Restore in History if needed.`
+            `Whiteboard ${action.type} saved. Restore in History if needed.`
           )
         }
         camera={boardCamera}
@@ -2138,7 +2139,7 @@ export default function Workspace() {
             return
           }
           const [id] = await importFiles([file])
-          if (id) placeOnCanvas(id)
+          if (id) placeOnWhiteboard(id)
         }}
         onObjectChange={(id, patch) =>
           change((w) => ({
@@ -2180,12 +2181,7 @@ export default function Workspace() {
           )
         }
         onOpenTask={(id) => setSplitTask(id)}
-        onBoardTask={(title, column) =>
-          change((w) => {
-            const next = addTask(w, title)
-            return updateTask(next, next.tasks.at(-1)!.id, { column })
-          })
-        }
+        onBoardTask={(title, column) => change((w) => addTask(w, title, column))}
         onTaskChange={(id, patch) => change((w) => updateTask(w, id, patch))}
         strokes={w.strokes}
         notes={w.notes}
@@ -2212,7 +2208,7 @@ export default function Workspace() {
           change((w) => {
             const next = addTask(w, text)
             return updateTask(next, next.tasks.at(-1)!.id, {
-              comments: ["Created from Canvas notes: " + text],
+              comments: ["Created from Whiteboard notes: " + text],
             })
           }, "Task created from your selection.")
         }
@@ -2236,7 +2232,7 @@ export default function Workspace() {
         onImport={importFiles}
         onAnnotate={(id) => navigate(() => annotate(id))}
         onOpenTask={(id) => navigate(() => setSplitTask(id))}
-        onCanvas={placeOnCanvas}
+        onWhiteboard={placeOnWhiteboard}
         notify={setNotice}
       />
     )
@@ -2266,7 +2262,7 @@ export default function Workspace() {
         change={change}
         onImport={importFiles}
         onOpenTask={(id) => setSplitTask(id)}
-        onPlace={placeOnCanvas}
+        onPlace={placeOnWhiteboard}
         notify={setNotice}
       />
     )
@@ -2566,11 +2562,8 @@ export default function Workspace() {
         <div className={styles.panel}>
           <h2>Site theme</h2>
           <p className={styles.muted}>
-            The color schemes a terminal ships with — Windows Terminal&apos;s,
-            which PowerShell runs in, and Ubuntu&apos;s — applied to the whole
-            website: every page, and the terminal itself. Default is the
-            site&apos;s own look. Remembered on this device; in the terminal,
-            theme list and theme &lt;name&gt;.
+            Choose colors for your workspace and terminal. This device remembers
+            your choice. You can also use theme list and theme &lt;name&gt;.
           </p>
           <div className={styles.schemes}>
             <button
@@ -2978,7 +2971,7 @@ export default function Workspace() {
     ({
       terminal,
       board,
-      canvas,
+      whiteboard,
       files,
       annotate: annotator,
       latex,
@@ -3128,7 +3121,7 @@ export default function Workspace() {
                 }
                 renderLeaf={(pane) => (
                   <div
-                    className={`${styles.pane} ${pane.view === "canvas" ? styles.canvasPane : ""} ${pane.view === "files" || pane.view === "annotate" || pane.view === "latex" ? styles.fillPane : ""}`}
+                    className={`${styles.pane} ${pane.view === "whiteboard" ? styles.whiteboardPane : ""} ${pane.view === "files" || pane.view === "annotate" || pane.view === "latex" ? styles.fillPane : ""}`}
                   >
                     {pane.view ? (
                       render(pane.view)

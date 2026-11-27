@@ -74,7 +74,7 @@ type Props = {
   /** Imports files into the explorer and returns their ids. */
   onImport: (files: File[], where?: { videoId: string }) => Promise<string[]>
   onOpenTask: (id: string) => void
-  /** Puts a file on the canvas. */
+  /** Puts a file on the whiteboard. */
   onPlace: (fileId: string) => void
   notify: (message: string) => void
 }
@@ -519,11 +519,11 @@ function Editor({
               })}
               {places.objects.length > 0 && (
                 <span className={styles.chip}>
-                  canvas × {places.objects.length}
+                  whiteboard × {places.objects.length}
                 </span>
               )}
               {!tasks.length && !places.objects.length && (
-                <small>Not tied to a ticket or the canvas yet.</small>
+                <small>Not tied to a ticket or the whiteboard yet.</small>
               )}
             </div>
             <div className={styles.row}>
@@ -550,7 +550,7 @@ function Editor({
                     </option>
                   ))}
               </select>
-              <button onClick={() => onPlace(file.id)}>Place on canvas</button>
+              <button onClick={() => onPlace(file.id)}>Place on whiteboard</button>
             </div>
             {!file.copyOf && (
               <label className={styles.check}>
@@ -559,7 +559,7 @@ function Editor({
                   checked={tie}
                   onChange={(e) => setTie(e.target.checked)}
                 />
-                Tie the saved copy to the same tickets and canvas places
+                Tie the saved copy to the same tickets and whiteboard places
               </label>
             )}
           </Section>
@@ -1019,12 +1019,12 @@ function ProjectClip({ file, ready, onAdd }: {
   )
 }
 
-/** Plays a file in its canvas node, including the saved edit sequence. */
-export function CanvasVideo({ file }: { file: FileEntry }) {
+/** Plays a file in its whiteboard node, including the saved edit sequence. */
+export function WhiteboardVideo({ file }: { file: FileEntry }) {
   const url = useBlobUrl(file.blob)
   const [duration, setDuration] = useState(file.duration ?? file.annotation?.duration ?? 0)
   if (!url) return (
-    <p role="status" className={styles.canvasStatus}>
+    <p role="status" className={styles.whiteboardStatus}>
       {url === null ? "Video unavailable on this device." : "Loading video…"}
     </p>
   )
@@ -1109,22 +1109,24 @@ function MediaStage({
   const [muted, setMuted] = useState(false)
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const failed = !!sourceUrl && failedUrl === sourceUrl
+  const [previewHeight, setPreviewHeight] = useState(46)
+  const [selectedClipStart, setSelectedClipStart] = useState<number | null>(null)
+  const selectedClipIndex = segments.findIndex((clip) => clip.start === selectedClipStart)
   const [dragged, setDragged] = useState<number | null>(null)
   const [dropIndex, setDropIndex] = useState<number | null>(null)
   const middleDrag = useRef<
-    | { kind: "clip"; index: number }
+    | { kind: "clip"; index: number; x: number; y: number }
     | { kind: "text"; id: string; x: number; start: number; length: number; scale: number }
     | null
   >(null)
   const [textPreview, setTextPreview] = useState<{ id: string; start: number; end: number } | null>(null)
 
-  function remember(index: number, seconds: number, ended: boolean, immediate: boolean) {
+  function remember(index: number, seconds: number, ended: boolean, frameTime?: number) {
     if (!video || !owner.current || !sources[index]) return
     const position = { source: index, blob: sources[index].blob, seconds, ended }
     latest.current = position
-    const now = performance.now()
-    const publish = immediate || now - lastPublished.current >= 500
-    if (publish) lastPublished.current = now
+    const publish = frameTime === undefined || frameTime - lastPublished.current >= 500
+    if (publish && frameTime !== undefined) lastPublished.current = frameTime
     writePlayhead(file.id, position, sender, publish)
   }
 
@@ -1154,7 +1156,7 @@ function MediaStage({
     const index = sources.findIndex((s) => at < s.end)
     const next = index < 0 ? sources.length - 1 : index
     owner.current = true
-    remember(next, at - sources[next].start, ended, true)
+    remember(next, at - sources[next].start, ended)
     positionPlayer(next, at - sources[next].start, play, ended)
   }
 
@@ -1193,13 +1195,13 @@ function MediaStage({
   function toggle() {
     const element = media.current
     if (element && !element.paused) {
-      remember(sourceIndex, element.currentTime, false, true)
+      remember(sourceIndex, element.currentTime, false)
       element.pause()
     } else if (sequence.length) {
       playFrom(finished ? sequence[0].start : time)
     }
   }
-  function advance(ended = false) {
+  function advance(ended: boolean, frameTime?: number) {
     const element = media.current
     if (!element || pending.current || element.seeking || (video && !owner.current)) return
     const now = activeSource.start + element.currentTime
@@ -1215,21 +1217,21 @@ function MediaStage({
         element.pause()
         element.currentTime = clip.end - activeSource.start
         setTime(clip.end)
-        remember(sourceIndex, clip.end - activeSource.start, true, true)
+        remember(sourceIndex, clip.end - activeSource.start, true)
         setFinished(true)
         setPlaying(false)
       }
     } else {
       setTime(now)
-      remember(sourceIndex, element.currentTime, false, false)
+      remember(sourceIndex, element.currentTime, false, frameTime)
     }
   }
-  const updateFrame = useEffectEvent(() => advance())
+  const updateFrame = useEffectEvent((frameTime: number) => advance(false, frameTime))
   useEffect(() => {
     if (!playing) return
     let request: number
-    const tick = () => {
-      updateFrame()
+    const tick = (frameTime: number) => {
+      updateFrame(frameTime)
       request = requestAnimationFrame(tick)
     }
     request = requestAnimationFrame(tick)
@@ -1280,7 +1282,7 @@ function MediaStage({
   )
 
   function moveClip(from: number, to: number) {
-    if (from === to || !edit) return
+    if (!edit || from === to || to < 0 || to >= segments.length) return
     media.current?.pause()
     edit({ clipOrder: moveSegment(segments, from, to) })
   }
@@ -1302,7 +1304,8 @@ function MediaStage({
   }
 
   const stage = (
-    <div className={styles.stage} ref={space}>
+    <div className={styles.stage} ref={space}
+      style={video && edit ? { flex: "none", height: `${previewHeight}dvh`, minHeight: 120 } : undefined}>
       {(failed || sourceUrl === null) && <span role="status" className={styles.mediaError}>
         {failed ? "This browser could not play the video." : "Clip unavailable on this device."}
       </span>}
@@ -1422,9 +1425,9 @@ function MediaStage({
   if (!edit) {
     const position = finished ? kept : toRecord(time, segments) ?? 0
     return (
-      <div className={styles.canvasPlayer} role="group" aria-label={file.name}>
+      <div className={styles.whiteboardPlayer} role="group" aria-label={file.name}>
         {stage}
-        <div className={styles.canvasTransport}>
+        <div className={styles.whiteboardTransport}>
           <button type="button" onClick={toggle} disabled={!kept || !sourceUrl || failed}
             aria-label={playing ? "Pause video" : "Play video"}>
             {playing ? "❚❚" : "▶"}
@@ -1471,7 +1474,8 @@ function MediaStage({
           }
         } else if (clip) {
           const index = Number(clip.dataset.clipIndex)
-          middleDrag.current = { kind: "clip", index }
+          middleDrag.current = { kind: "clip", index, x: e.clientX, y: e.clientY }
+          e.currentTarget.focus({ preventScroll: true })
           setDragged(index)
         } else return
         media.current?.pause()
@@ -1488,7 +1492,12 @@ function MediaStage({
         if (!drag || e.button !== 1) return
         if (drag.kind === "clip") {
           const index = clipUnderPointer(e)
-          if (index !== null) moveClip(drag.index, index)
+          if (index === drag.index && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) {
+            const start = segments[index].start
+            setSelectedClipStart((previous) => previous === start ? null : start)
+          } else if (index !== null) {
+            moveClip(drag.index, index)
+          }
         } else {
           const range = textDropAt(e.clientX)
           if (range && range.start !== drag.start) patchEdit(range.id, { start: range.start, end: range.end })
@@ -1508,7 +1517,9 @@ function MediaStage({
         )
           return
         const key = e.key.toLowerCase()
-        if (key === " ") toggle()
+        if (selectedClipIndex >= 0 && (key === "arrowleft" || key === "arrowright")) {
+          moveClip(selectedClipIndex, selectedClipIndex + (key === "arrowleft" ? -1 : 1))
+        } else if (key === " ") toggle()
         else if (key === "arrowleft") seek(time - (e.shiftKey ? 1 / fps : 1))
         else if (key === "arrowright") seek(time + (e.shiftKey ? 1 / fps : 1))
         else if (key === "i") setRange((r) => ({ ...r, in: time }))
@@ -1520,6 +1531,14 @@ function MediaStage({
     >
       {stage}
       <div className={styles.transport}>
+        {video && (
+          <label className={styles.previewSize}>
+            Preview size
+            <input type="range" min={20} max={80} value={previewHeight}
+              aria-valuetext={`${previewHeight}% of window height`}
+              onChange={(e) => setPreviewHeight(e.currentTarget.valueAsNumber)} />
+          </label>
+        )}
         <button
           onClick={toggle}
           aria-label={playing ? "Pause" : "Play"}
@@ -1602,8 +1621,9 @@ function MediaStage({
               key={`${s.start}-${s.end}`}
               className={styles.clip}
               data-clip-index={video ? i : undefined}
+              data-selected={selectedClipIndex === i || undefined}
               data-drop={dropIndex === i || undefined}
-              title={`Clip ${i + 1} · Middle-drag onto another clip to reorder`}
+              title={`Clip ${i + 1} · Middle-click to select, then use Left or Right to swap`}
               data-odd={i % 2 ? "" : undefined}
               style={{
                 left: percent(s.start),
@@ -1668,11 +1688,14 @@ function MediaStage({
       {video && segments.length > 0 && (
         <div className={styles.sequence} role="group" aria-label="Clip order">
           <strong>Clip order</strong>
+          <span role="status">{selectedClipIndex >= 0
+            ? `Clip ${selectedClipIndex + 1} selected · ←/→ to swap`
+            : "Middle-click a clip, then use ←/→ to swap"}</span>
           <button onClick={() => { setPreviewCuts(true); go(segments[0].start, true) }}>Play sequence</button>
           {segments.map((s, i) => {
             const source = sources.find((part) => s.start < part.end)!
             return (
-              <div key={s.start} draggable data-clip-index={i}
+              <div key={s.start} draggable data-clip-index={i} data-selected={selectedClipIndex === i || undefined}
                 data-drop={dropIndex === i || undefined} data-dragging={dragged === i || undefined}
                 onDragStart={(e) => {
                   e.dataTransfer.setData("application/x-iterations-segment", String(i))
@@ -1987,7 +2010,7 @@ function Preview({
       {file.name}
       <span>
         This type has no preview here. Add notes beside it, tie it to a ticket
-        or place it on the canvas.
+        or place it on the whiteboard.
       </span>
     </div>
   )

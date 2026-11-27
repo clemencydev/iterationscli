@@ -43,7 +43,7 @@ workspace          Open the local alpha
 dashboard          Open your account board
 settings / logout  Account actions
 theme list         Site themes: the color schemes a terminal ships with
-theme <name>       Switch the whole site, e.g. theme campbell-powershell
+theme <name>       Set workspace colors, e.g. theme campbell-powershell
 menu               Show selectable actions
 clear (cls)        Clear the output
 exit               Close this terminal

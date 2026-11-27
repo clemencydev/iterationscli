@@ -398,7 +398,7 @@
   line-height: 1.6;
 }
 
-/* Free text: no card, just type on the canvas. */
+/* Free text: no card, just type on the whiteboard. */
 .object.text {
   background: transparent;
   border: 1px dashed transparent;
@@ -497,12 +497,12 @@
   color: var(--muted-foreground);
 }
 
-/* Arrow: end handles only show while the arrow itself is hovered or focused,
-   so nothing is drawn on the items it connects. */
+/* Keep the handles visible after selecting an arrow. */
 .arrowHandle {
   opacity: 0;
   transition: opacity 0.12s;
 }
+.arrowObject[data-selected] .arrowHandle,
 .arrowObject:hover .arrowHandle,
 .arrowObject:focus-within .arrowHandle,
 .arrowHandle:active {
@@ -543,7 +543,7 @@
   opacity: 1;
 }
 
-/* Kanban on the canvas */
+/* Kanban on the whiteboard */
 .miniBoard {
   display: flex;
   gap: 10px;

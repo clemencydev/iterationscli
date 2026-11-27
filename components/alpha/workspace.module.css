@@ -535,7 +535,7 @@
   flex: 1;
   overflow: auto;
 }
-.canvasPane {
+.whiteboardPane {
   overflow: hidden;
   container-type: inline-size;
 }
@@ -578,13 +578,13 @@
   width: 100%;
   max-width: none;
 }
-.canvasLinks {
+.whiteboardLinks {
   margin: 16px 0 24px;
   padding: 12px;
   border: 1px solid var(--border);
   background: var(--muted);
 }
-.canvasLinks > button {
+.whiteboardLinks > button {
   width: 100%;
   display: flex;
   align-items: center;
@@ -592,12 +592,12 @@
   margin: 8px 0;
   text-align: left;
 }
-.canvasLinks > button strong {
+.whiteboardLinks > button strong {
   flex: 1;
   overflow-wrap: anywhere;
   font-weight: 400;
 }
-.canvasLinks > button span {
+.whiteboardLinks > button span {
   color: var(--muted-foreground);
   font-size: 10px;
 }
@@ -755,6 +755,9 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+}
+.column .inlineForm > input[name="title"] {
+  min-width: 7em;
 }
 .columnHead {
   display: flex;

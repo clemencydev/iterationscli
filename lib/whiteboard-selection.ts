@@ -11,8 +11,8 @@ import {
   type WhiteboardObject,
 } from "./alpha.ts"
 export type Box = { x: number; y: number; width: number; height: number }
-export type CanvasSelection = { objects: string[]; strokes: string[] }
-export const emptySelection = (): CanvasSelection => ({
+export type WhiteboardSelection = { objects: string[]; strokes: string[] }
+export const emptySelection = (): WhiteboardSelection => ({
   objects: [],
   strokes: [],
 })
@@ -53,7 +53,7 @@ export function selectInBox(
   objects: WhiteboardObject[],
   strokes: Stroke[],
   box: Box
-): CanvasSelection {
+): WhiteboardSelection {
   return {
     objects: objects
       .filter((o) => intersects(objectBox(o, objects), box))
@@ -66,7 +66,7 @@ export function selectInBox(
 export function selectionBox(
   objects: WhiteboardObject[],
   strokes: Stroke[],
-  selected: CanvasSelection
+  selected: WhiteboardSelection
 ): Box | null {
   const boxes = [
     ...objects
@@ -114,7 +114,7 @@ export function strokeHit(
 export function moveItems(
   objects: WhiteboardObject[],
   strokes: Stroke[],
-  selected: CanvasSelection,
+  selected: WhiteboardSelection,
   dx: number,
   dy: number
 ) {
@@ -160,8 +160,8 @@ export type SelectionAction =
 /** A selection grown to whole drawings: picking one stroke picks its group. */
 export function withGroups(
   strokes: Stroke[],
-  selected: CanvasSelection
-): CanvasSelection {
+  selected: WhiteboardSelection
+): WhiteboardSelection {
   const groups = new Set(
     strokes
       .filter((s) => s.group && selected.strokes.includes(s.id))
@@ -176,7 +176,7 @@ export function withGroups(
     : { ...selected, strokes: ids }
 }
 /** The one drawing a selection of strokes is exactly, if it is. */
-export function selectedGroup(w: Workspace, selected: CanvasSelection) {
+export function selectedGroup(w: Workspace, selected: WhiteboardSelection) {
   return drawingGroups(w).find(
     (g) =>
       g.strokes.length === selected.strokes.length &&
@@ -185,7 +185,7 @@ export function selectedGroup(w: Workspace, selected: CanvasSelection) {
 }
 export function applySelection(
   w: Workspace,
-  selected: CanvasSelection,
+  selected: WhiteboardSelection,
   action: SelectionAction
 ): Workspace {
   if (action.type === "group") {
@@ -207,7 +207,7 @@ export function applySelection(
   }
   if (action.type === "comment" && !action.text.trim())
     throw new Error("Enter a comment.")
-  const saved = checkpoint(w, `Before canvas ${action.type}`)
+  const saved = checkpoint(w, `Before whiteboard ${action.type}`)
   if (action.type === "move")
     return {
       ...saved,

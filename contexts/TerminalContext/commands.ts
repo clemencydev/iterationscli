@@ -84,7 +84,7 @@ export const Commands: Record<CommandName, Command> = {
 
 // The alpha workspace terminal (lib/alpha.ts `execute`) described in the same
 // shape, so lib/completion.ts can complete commands, subcommands and arguments.
-const VIEW_NAMES = ["terminal", "board", "canvas", "files", "annotate", "latex", "stats", "inbox", "history", "settings"];
+const VIEW_NAMES = ["terminal", "board", "whiteboard", "files", "annotate", "latex", "stats", "inbox", "history", "settings"];
 const THEME_NAMES = ["list", "default", ...SCHEMES.map((scheme) => scheme.id), "phosphor", "amber", "violet"];
 const text = (name: string): CommandArguement => ({ name, descriprion: `"${name}"` });
 const task: CommandArguement = { name: "task-id", descriprion: "<task-id>", source: "task" };
@@ -196,13 +196,13 @@ export const WorkspaceCommands: Record<string, Command> = {
       local("link", "Ticket link node", [task]),
       local("file", "A file from the explorer", [file]),
     ]),
-    local("list", "List canvas items, arrows and drawings with their IDs"),
+    local("list", "List whiteboard items, arrows and drawings with their IDs"),
     local("name", "Name a drawing (a group of pen strokes)", [
       { name: "drawing-id", descriprion: "<drawing-id>", source: "drawing" },
       text("name"),
     ]),
   ]),
-  link: local("link", "Connect two canvas items with an arrow", [
+  link: local("link", "Connect two whiteboard items with an arrow", [
     { name: "from", descriprion: "<from-id>", source: "object" },
     { name: "to", descriprion: "<to-id>", source: "object" },
     {
@@ -212,7 +212,7 @@ export const WorkspaceCommands: Record<string, Command> = {
     },
     text("label"),
   ]),
-  unlink: local("unlink", "Remove the connection between two canvas items", [
+  unlink: local("unlink", "Remove the connection between two whiteboard items", [
     { name: "a", descriprion: "<id>", source: "object" },
     { name: "b", descriprion: "<id>", source: "object" },
   ]),

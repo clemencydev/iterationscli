@@ -5,9 +5,10 @@ import { UseTerminal } from "@/hooks/use-terminal";
 import { fractalStore } from "./fractal-store";
 
 
+const phrases = ["Iterations", "Design At Your Fingertips", "By Programmers For Programmers", "Two Foots On My Feet"];
+
 function Hero() {
   const { changeTerminalActive } = UseTerminal();
-  const phrases = ["Iterations", "Design At Your Fingertips", "By Programmers For Programmers", "Two Foots On My Feet"];
   const [displayText, setDisplayText] = useState<string>("");
   const [finishedWriting, setFinishedWriting] = useState<boolean>(true);
 
@@ -70,7 +71,7 @@ function Hero() {
       clearTimeout(timeout);
       clearInterval(cursorBlinkInterval)
     };
-  }, [phrases.length]);
+  }, []);
 
   const scrollToFeatures = () => {
     const features_component = document.getElementById("#features")
@@ -86,7 +87,7 @@ function Hero() {
       <div data-fractal-window className="relative isolate h-screen overflow-hidden text-white flex items-center justify-center">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,color-mix(in_srgb,var(--scheme-hero-low,#000)_60%,transparent),transparent_70%)]"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(0,0,0,0.6),transparent_70%)]"
         />
         <FractalControls />
         <div className="relative z-10 flex items-center flex-col ">
@@ -100,7 +101,7 @@ function Hero() {
           </div>
           <div className="flex gap-4 ">
             <Button onClick={scrollToFeatures}>Features</Button>
-            <Button className=" " onClick={() => changeTerminalActive?.()}>Get Started</Button></div>
+            <Button onClick={() => changeTerminalActive?.()}>Get Started</Button></div>
           <div className="text-gray-300 mt-10">
             Click Get Started or CTRL + Y to open the command window.
           </div>

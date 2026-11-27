@@ -154,7 +154,7 @@ test("saving an annotation makes a copy that goes where the original is", () => 
   assert.equal(copy.blob, logo.blob)
   assert.deepEqual(copy.taskIds, [task.id])
   assert.deepEqual(copy.annotation, annotation)
-  // The original is untouched, and the copy sits beside it on the canvas.
+  // The original is untouched, and the copy sits beside it on the whiteboard.
   assert.equal(saved.workspace.files.find((f) => f.id === logo.id).annotation, undefined)
   const placed = saved.workspace.objects.filter((o) => o.kind === "file")
   assert.deepEqual(placed.map((o) => o.fileId), [logo.id, copy.id])
@@ -190,11 +190,11 @@ test("folder and file commands work from the terminal", () => {
   assert.throws(() => execute(w, 'folder color "Nope" #000000'), /name or ID/)
 })
 
-test("files can be placed on the canvas and the new views are reachable", () => {
+test("files can be placed on the whiteboard and the new views are reachable", () => {
   const { w } = sample()
   const logo = w.files.find((f) => f.name === "logo.png")
   const result = execute(w, `wb add file ${logo.id.slice(0, 8)}`)
-  assert.equal(result.view, "canvas")
+  assert.equal(result.view, "whiteboard")
   assert.equal(result.workspace.objects.at(-1).fileId, logo.id)
   assert.match(execute(result.workspace, "wb list").output, /file: logo\.png/)
   assert.equal(execute(w, "cd files").go, "files")

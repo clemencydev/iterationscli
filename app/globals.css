@@ -127,3 +127,14 @@
     @apply font-mono;
     }
 }
+
+/* The landing page keeps the palette used by its fractal and controls. */
+.landing {
+  --primary: #55ffff;
+  --primary-foreground: #000;
+  --foreground: #fff;
+  --card-foreground: #fff;
+  --ring: #55ffff;
+  color: #fff;
+  background: #000;
+}

@@ -11,7 +11,7 @@ import {
   linkItems,
   linkSymbol,
   normalizeWorkspace,
-  ticketCanvasItems,
+  ticketWhiteboardItems,
   unlinkItems,
 } from "../lib/alpha.ts"
 import {
@@ -19,9 +19,9 @@ import {
   neighbour,
   selectedGroup,
   withGroups,
-} from "../lib/canvas-selection.ts"
+} from "../lib/whiteboard-selection.ts"
 
-function canvas() {
+function whiteboard() {
   let w = initialWorkspace()
   w = execute(w, 'wb add sticky "Idea"', { x: 0, y: 0 }).workspace
   w = execute(w, 'wb add sticky "Plan"', { x: 600, y: 0 }).workspace
@@ -39,7 +39,7 @@ const stroke = (id, x = 0) => ({
 })
 
 test("link connects two items by ID, directed unless told otherwise", () => {
-  const { w, a, b, c, id } = canvas()
+  const { w, a, b, c, id } = whiteboard()
   let out = execute(w, `link ${id(a)} ${id(b)}`)
   let arrow = out.workspace.objects.at(-1)
   assert.equal(arrow.kind, "arrow")
@@ -76,7 +76,7 @@ test("arrows made before line ends existed stay directed", () => {
 })
 
 test("ends restyles an arrow; unlink removes the connection either way round", () => {
-  const { w, a, b, id } = canvas()
+  const { w, a, b, id } = whiteboard()
   let next = linkItems(w, a.id, b.id)
   const arrow = next.objects.at(-1)
   next = execute(next, `ends ${id(arrow)} dot diamond`).workspace
@@ -92,7 +92,7 @@ test("ends restyles an arrow; unlink removes the connection either way round", (
 })
 
 test("wb list names every item, arrow and drawing with the ID to type", () => {
-  const { w, a, b, id } = canvas()
+  const { w, a, b, id } = whiteboard()
   let next = linkItems(w, a.id, b.id, { start: "none", end: "none" }, "same idea")
   next = { ...next, strokes: [stroke("s1"), stroke("s2")] }
   const grouped = groupStrokes(next, ["s1", "s2"], "Sketch")
@@ -101,7 +101,7 @@ test("wb list names every item, arrow and drawing with the ID to type", () => {
   assert.match(out, new RegExp(`arrow: ${id(a)} -- ${id(b)}  "same idea"`))
   assert.match(out, new RegExp(`^${grouped.id.slice(0, 8)}  drawing: Sketch \\(2 strokes\\)$`, "m"))
   assert.equal(describeObject(a, w), "sticky: Idea")
-  assert.match(execute(initialWorkspace(), "wb list").output, /canvas is empty/)
+  assert.match(execute(initialWorkspace(), "wb list").output, /whiteboard is empty/)
 })
 
 test("strokes linked to a ticket together become one named drawing", () => {
@@ -111,7 +111,7 @@ test("strokes linked to a ticket together become one named drawing", () => {
   const selected = { objects: [], strokes: ["s1", "s2", "s3"] }
   w = applySelection(w, selected, { type: "assign", taskId: task.id })
   // One entry on the ticket, not three.
-  const items = ticketCanvasItems(w, task.id)
+  const items = ticketWhiteboardItems(w, task.id)
   assert.equal(items.length, 1)
   assert.equal(items[0].kind, "drawing")
   const [group] = drawingGroups(w)
@@ -120,7 +120,7 @@ test("strokes linked to a ticket together become one named drawing", () => {
   // It can be named, from the panel or the terminal.
   w = applySelection(w, selected, { type: "group", name: "Logo sketch" })
   assert.equal(drawingGroups(w).length, 1)
-  assert.equal(ticketCanvasItems(w, task.id)[0].title, "Logo sketch")
+  assert.equal(ticketWhiteboardItems(w, task.id)[0].title, "Logo sketch")
   w = execute(w, `wb name ${group.id.slice(0, 8)} "Logo v2"`).workspace
   assert.equal(drawingGroups(w)[0].name, "Logo v2")
   // Picking one stroke picks the drawing; a loose stroke stays alone.
@@ -130,7 +130,7 @@ test("strokes linked to a ticket together become one named drawing", () => {
   // Ungrouping leaves the strokes, linked one by one again.
   w = applySelection(w, selected, { type: "ungroup" })
   assert.equal(drawingGroups(w).length, 0)
-  assert.equal(ticketCanvasItems(w, task.id).length, 3)
+  assert.equal(ticketWhiteboardItems(w, task.id).length, 3)
 })
 
 test("a single linked stroke is not made into a drawing, and bad saved groups are dropped", () => {
@@ -138,15 +138,15 @@ test("a single linked stroke is not made into a drawing, and bad saved groups ar
   w = { ...w, strokes: [stroke("s1")] }
   w = applySelection(w, { objects: [], strokes: ["s1"] }, { type: "assign", taskId: w.tasks[0].id })
   assert.equal(drawingGroups(w).length, 0)
-  assert.equal(ticketCanvasItems(w, w.tasks[0].id)[0].title, "Linked drawing")
+  assert.equal(ticketWhiteboardItems(w, w.tasks[0].id)[0].title, "Linked drawing")
   assert.deepEqual(normalizeWorkspace({ ...w, groups: [{ id: "g", name: "ok" }, { id: 3 }, null] }).groups, [
     { id: "g", name: "ok" },
   ])
   assert.deepEqual(normalizeWorkspace({ ...w, groups: undefined }).groups, [])
 })
 
-test("arrow keys walk the canvas to the nearest item in that direction", () => {
-  const { w, a, b, c } = canvas()
+test("arrow keys walk the whiteboard to the nearest item in that direction", () => {
+  const { w, a, b, c } = whiteboard()
   assert.equal(neighbour(w.objects, a.id, "right"), b.id)
   assert.equal(neighbour(w.objects, b.id, "left"), a.id)
   assert.equal(neighbour(w.objects, a.id, "down"), c.id)

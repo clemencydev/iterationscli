@@ -301,10 +301,6 @@ export function schemeTokens(s: Scheme): Record<string, string> {
     "--sidebar-accent-foreground": fg,
     "--sidebar-border": mix(fg, bg, dark ? 0.2 : 0.18),
     "--sidebar-ring": mix(fg, bg, 0.5),
-    // The landing page's picture stays dark with light detail in every
-    // scheme, so the text over it keeps reading.
-    "--scheme-hero-low": dark ? bg : luminance(s.black) < luminance(fg) ? s.black : fg,
-    "--scheme-hero-high": dark ? fg : bg,
     "--scheme-bg": bg,
     "--scheme-fg": fg,
     "--scheme-dim": dim,

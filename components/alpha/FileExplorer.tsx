@@ -63,7 +63,7 @@ export default function FileExplorer({
   onImport,
   onAnnotate,
   onOpenTask,
-  onCanvas,
+  onWhiteboard,
   notify,
 }: {
   w: Workspace
@@ -77,8 +77,8 @@ export default function FileExplorer({
   ) => Promise<string[]>
   onAnnotate: (fileId: string) => void
   onOpenTask: (id: string) => void
-  /** Puts a file on the canvas. */
-  onCanvas: (fileId: string) => void
+  /** Puts a file on the whiteboard. */
+  onWhiteboard: (fileId: string) => void
   notify: (message: string) => void
 }) {
   const [query, setQuery] = useState("")
@@ -361,7 +361,7 @@ export default function FileExplorer({
           items={[
             { label: "Annotate", onSelect: () => onAnnotate(file.id) },
             { label: "Rename", onSelect: () => setRenaming(file.id) },
-            { label: "Place on canvas", onSelect: () => onCanvas(file.id) },
+            { label: "Place on whiteboard", onSelect: () => onWhiteboard(file.id) },
             ...w.tasks
               .filter((t) => !taskIds.includes(t.id))
               .slice(0, 12)

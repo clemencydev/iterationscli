@@ -367,7 +367,7 @@ export function updateFile(
   }
 }
 
-/** Removes a file from the explorer. Its place on the canvas says it is gone. */
+/** Removes a file from the explorer. Its place on the whiteboard says it is gone. */
 export function deleteFile(w: Workspace, id: string): Workspace {
   if (!(w.files ?? []).some((f) => f.id === id))
     throw new Error("File not found.")
@@ -465,7 +465,7 @@ export function annotatedName(name: string) {
     : `${name} (annotated)`
 }
 
-/** Where a file is in use: the tickets it is tied to and its canvas items. */
+/** Where a file is in use: the tickets it is tied to and its whiteboard items. */
 export function filePlaces(w: Pick<Workspace, "objects">, file: FileEntry) {
   return {
     tasks: file.taskIds ?? [],
@@ -476,7 +476,7 @@ export function filePlaces(w: Pick<Workspace, "objects">, file: FileEntry) {
 /**
  * Saves an annotation as a copy of the file, beside the original in the
  * explorer. With `tie`, the copy also goes everywhere the original is: the
- * same tickets, and next to each of the original's canvas items.
+ * same tickets, and next to each of the original's whiteboard items.
  */
 export function saveAnnotatedCopy(
   w: Workspace,

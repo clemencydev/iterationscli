@@ -26,7 +26,7 @@ const registry = {
   },
   tab: {
     name: "tab",
-    args: [{ name: "view", descriprion: "<view>", values: ["board", "canvas"] }],
+    args: [{ name: "view", descriprion: "<view>", values: ["board", "whiteboard"] }],
   },
   theme: { name: "theme", args: [{ name: "theme", descriprion: "<theme>", values: ["amber"] }] },
   help: { name: "help" },
@@ -53,7 +53,7 @@ test("completes command names, then subcommands, by prefix", () => {
 })
 
 test("completes arguments from fixed values and live sources", () => {
-  assert.deepEqual(values(complete("tab c", registry)), ["canvas"])
+  assert.deepEqual(values(complete("tab w", registry)), ["whiteboard"])
   assert.deepEqual(values(complete("task move ", registry, sources)), ["1a2b3c4d", "9f8e7d6c"])
   assert.deepEqual(values(complete("task move 1a2b3c4d in", registry, sources)), ["In progress", "In review"])
   assert.deepEqual(values(complete('task move 1a2b3c4d "In r', registry, sources)), ["In review"])

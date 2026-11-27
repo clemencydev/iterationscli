@@ -5,10 +5,10 @@ import {
   addWhiteboardObject,
   addTask,
   linkObjectToTask,
-  ticketCanvasItems,
+  ticketWhiteboardItems,
   resolveArrow,
 } from "../lib/alpha.ts"
-import { applySelection } from "../lib/canvas-selection.ts"
+import { applySelection } from "../lib/whiteboard-selection.ts"
 
 test("ticket backlink follows a manually connected shortcut and updates when retargeted", () => {
   let w = addTask(
@@ -18,12 +18,12 @@ test("ticket backlink follows a manually connected shortcut and updates when ret
   const source = w.objects[0].id
   w = linkObjectToTask(w, source, w.tasks[0].id)
   const link = w.objects.find((o) => o.kind === "link")
-  assert.ok(ticketCanvasItems(w, w.tasks[0].id).some((o) => o.id === source))
+  assert.ok(ticketWhiteboardItems(w, w.tasks[0].id).some((o) => o.id === source))
   link.taskId = w.tasks[1].id
-  assert.equal(ticketCanvasItems(w, w.tasks[0].id).length, 0)
-  assert.ok(ticketCanvasItems(w, w.tasks[1].id).some((o) => o.id === source))
+  assert.equal(ticketWhiteboardItems(w, w.tasks[0].id).length, 0)
+  assert.ok(ticketWhiteboardItems(w, w.tasks[1].id).some((o) => o.id === source))
   w.objects = w.objects.filter((o) => o.id !== source)
-  assert.ok(!ticketCanvasItems(w, w.tasks[1].id).some((o) => o.id === source))
+  assert.ok(!ticketWhiteboardItems(w, w.tasks[1].id).some((o) => o.id === source))
 })
 
 test("selection linking adds movable visual shortcut without duplicates and clears it on unlink", () => {
@@ -43,10 +43,10 @@ test("selection linking adds movable visual shortcut without duplicates and clea
   const geometry = resolveArrow(arrow, w.objects)
   assert.equal(geometry.x + geometry.width, link.x)
   assert.equal(
-    ticketCanvasItems(w, taskId).filter((o) => o.id === source).length,
+    ticketWhiteboardItems(w, taskId).filter((o) => o.id === source).length,
     1
   )
   w = applySelection(w, selected, { type: "assign", taskId: undefined })
-  assert.equal(ticketCanvasItems(w, taskId).length, 0)
+  assert.equal(ticketWhiteboardItems(w, taskId).length, 0)
   assert.equal(w.objects.length, 1)
 })

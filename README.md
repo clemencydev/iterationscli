@@ -3,7 +3,7 @@
 A personal terminal, task board and whiteboard. Next.js 16, React 19, Tailwind 4.
 
 - `/` — marketing page and the entry terminal (Ctrl+Y)
-- `/alpha` — the workspace: terminal, task board, canvas, files, annotate, LaTeX, statistics, incoming, history, customize
+- `/alpha` — the workspace: terminal, task board, whiteboard, files, annotate, LaTeX, statistics, incoming, history, customize
 - `/dashboard` — the signed-in account board
 
 ## Develop
@@ -60,11 +60,9 @@ decides whether Supabase is configured.
 `lib/themes.ts` holds the color schemes a terminal ships with: the ones in
 Windows Terminal's defaults (which PowerShell runs in) and Ubuntu's. Choosing
 one in Customize, or with `theme <name>` in either terminal (`theme list`
-shows them), restyles the whole site: the design tokens in `app/globals.css`
-are derived from the scheme's background, foreground and ANSI colors
-(`schemeTokens`), the terminal takes the scheme's own colors, and the
-landing-page fractal is drawn between its two ends. `theme default` is the
-site's own look and sets nothing. The choice is kept per device
+shows them), changes the workspace and terminal colors. The homepage keeps
+its grayscale fractal and cyan buttons. `theme default` restores the original
+workspace palette. The choice is kept per device
 (`lib/theme-client.ts`) and applied by a small script in `app/layout.tsx`
 before the first paint. `theme phosphor|amber|violet` still changes only the
 workspace's accent color.
@@ -100,9 +98,10 @@ workspace's accent color.
   - Everything else: notes, with a preview for text and PDF.
 - Saving an annotation leaves the original alone and stores a **copy** beside
   it in Files, tied to the same tickets and placed next to the original on the
-  canvas. A video's copy comes with its edits as a `.edits.csv` file.
-- A file can be put on the **canvas** (`wb add file <file-id>`, or "Place on
-  canvas"); clicking it there opens it in Annotate.
+  whiteboard. A video's copy comes with its edits as a `.edits.csv` file.
+- A file can be put on the **whiteboard** (`wb add file <file-id>`, or "Place on
+  whiteboard"). Videos play directly on the whiteboard and open in Annotate
+  at the same playhead position.
 
 ## LaTeX
 
@@ -130,7 +129,7 @@ browser. Nothing you write is sent anywhere.
   typing. What TeX reports is read by `parseLog` in `lib/latex.ts` and shown in
   plain words with the line marked. The preview (`PdfView.tsx`, pdf.js) keeps
   its place across compiles. "Save PDF to Files" puts the PDF beside the
-  document, where it can be tied to a ticket or placed on the canvas.
+  document, where it can be tied to a ticket or placed on the whiteboard.
 - **Not there**: XeLaTeX and LuaLaTeX (so no fontspec and no font files of
   your own), Biber (use `backend=bibtex` with biblatex), and anything that
   needs shell escape, such as minted.
@@ -166,7 +165,7 @@ The destinations are found, not hand-typed:
 ## Terminal
 
 The workspace terminal (`components/alpha/ShellTerminal.tsx`) is the keyboard
-way into the board, tickets, canvas and history. It dresses as the shell of
+way into the board, tickets, whiteboard and history. It dresses as the shell of
 the visitor's operating system: PowerShell on Windows, zsh on macOS, bash
 elsewhere. `shell powershell|bash|zsh|auto` overrides that per device.
 
@@ -202,18 +201,18 @@ each view is on screen at most once, and the layout is remembered per device.
 - **Move around**: F6 goes to the next pane, X closes the one you are in.
 - **Arrow keys select instead of scrolling**: on the task board they walk the
   tickets (Enter opens, Space completes, Shift+←/→ moves a column); on the
-  canvas they walk the items and show the selected item's ID.
+  whiteboard they walk the items and show the selected item's ID.
 - **Undo and redo**: Ctrl+Z and Ctrl+Shift+Z anywhere outside a text field,
   or `undo` / `redo` in the terminal. Ctrl+Y stays the terminal window.
 
-## Canvas connections and drawings
+## Whiteboard connections and drawings
 
 - `link <from> <to> [directed|undirected|both|reverse] ["label"]` connects two
-  canvas items by ID; Tab lists the candidates with what they are, and
+  whiteboard items by ID; Tab lists the candidates with what they are, and
   `wb list` prints every item, arrow and drawing. `unlink <a> <b>` removes a
   connection and `ends <arrow-id> <start> <end>` sets the line ends (`none`,
   `arrow`, `dot`, `diamond`).
-- On the canvas: select an item, press L, move to another with the arrow
+- On the whiteboard: select an item, press L, move to another with the arrow
   keys and press Enter. Selecting two items offers "Connect"; selecting an
   arrow offers its ends.
 - Several pen strokes linked to a ticket together become one named drawing

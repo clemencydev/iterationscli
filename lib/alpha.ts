@@ -79,7 +79,7 @@ export type Stroke = {
   id: string
   points: [number, number][]
   color: string
-  /** Pen thickness in canvas units. Older strokes have none and render at 3. */
+  /** Pen thickness in whiteboard units. Older strokes have none and render at 3. */
   width?: number
   /** Id of the drawing this stroke is part of; see `DrawingGroup`. */
   group?: string
@@ -161,7 +161,7 @@ export function linkSymbol(ends: LineEnds) {
     end === "arrow" ? arrow : end === "dot" ? "o" : end === "diamond" ? "<>" : ""
   return `${mark(ends.start, "<")}--${mark(ends.end, ">")}`.replace("---", "--")
 }
-/** A canvas item in a few words: what completion and listings show. */
+/** A whiteboard item in a few words: what completion and listings show. */
 export function describeObject(
   o: WhiteboardObject,
   w: Pick<Workspace, "tasks" | "files">
@@ -175,7 +175,7 @@ export function describeObject(
   return `${o.kind}${text ? `: ${text.slice(0, 48)}` : ""}`
 }
 /**
- * Connects two canvas items with an arrow between the sides that face each
+ * Connects two whiteboard items with an arrow between the sides that face each
  * other. `ends` chooses directed (the default), undirected, both ways…
  */
 export function linkItems(
@@ -212,7 +212,7 @@ export function unlinkItems(w: Workspace, a: string, b: string): Workspace {
   return { ...w, objects: w.objects.filter((o) => !joins(o)) }
 }
 /** Derive reciprocal links from current objects, so relinking/deleting never leaves stale ticket references. */
-export function ticketCanvasItems(w: Workspace, taskId: string) {
+export function ticketWhiteboardItems(w: Workspace, taskId: string) {
   const ids = new Set(
     w.objects.filter((o) => o.taskId === taskId).map((o) => o.id)
   )
@@ -265,7 +265,7 @@ export function boardNeighbour(
     if (grid[c].length) return grid[c][Math.min(row, grid[c].length - 1)]
   return undefined
 }
-/** The drawings on the canvas: each group that still has strokes, with them. */
+/** The drawings on the whiteboard: each group that still has strokes, with them. */
 export function drawingGroups(w: Pick<Workspace, "strokes" | "groups">) {
   return (w.groups ?? [])
     .map((group) => ({
@@ -738,8 +738,9 @@ export function revert(w: Workspace, id: string): Workspace {
     `Restored ${id.slice(0, 8)}`
   )
 }
-export function addTask(w: Workspace, title: string): Workspace {
+export function addTask(w: Workspace, title: string, column = w.columns[0]): Workspace {
   if (!title.trim()) throw new Error("A task needs a title.")
+  if (!w.columns.includes(column)) throw new Error("Unknown task column.")
   return {
     ...w,
     tasks: [
@@ -747,7 +748,7 @@ export function addTask(w: Workspace, title: string): Workspace {
       {
         id: uid(),
         title: title.trim(),
-        column: w.columns[0],
+        column,
         done: false,
         submission: "none",
         labels: [],
@@ -937,11 +938,11 @@ export const HELP = `BOARD
                                       node color "Release" #hex|reset
   label list|new|add|color            label new "Name" global|local [#hex]
                                       label add <task-id> "Name" · label color "Name" #hex
-CANVAS
+WHITEBOARD
   wb add sticky|text|document|kanban|arrow "Optional text"
   wb add link <task-id>               Ticket node; click it to open the ticket
-  wb add file <file-id>               A file from the explorer, on the canvas
-  wb list                             Every canvas item, arrow and drawing with its ID
+  wb add file <file-id>               A file from the explorer, on the whiteboard
+  wb list                             Every whiteboard item, arrow and drawing with its ID
   link <from> <to> [style] ["label"]  Connect two items. Style: directed (default),
                                       undirected, both, reverse  (or -> -- <-> <-)
   unlink <a> <b>                      Remove the connection between two items
@@ -964,7 +965,7 @@ LATEX
   tex list                            Documents and their files
   tex open <file-id or "Document">    Open one in the LaTeX editor
 VIEWS
-  cd <view>  (tab <view>)             terminal board canvas files annotate latex
+  cd <view>  (tab <view>)             terminal board whiteboard files annotate latex
                                       stats inbox history settings
   vsplit [view]                       Split side by side; no view asks what to open
   hsplit [view]                       Split top and bottom
@@ -1000,7 +1001,7 @@ Quote names with spaces. IDs can be unique prefixes.`
 export type View =
   | "terminal"
   | "board"
-  | "canvas"
+  | "whiteboard"
   | "files"
   | "annotate"
   | "latex"
@@ -1011,7 +1012,7 @@ export type View =
 export const VIEWS: View[] = [
   "terminal",
   "board",
-  "canvas",
+  "whiteboard",
   "files",
   "annotate",
   "latex",
@@ -1033,11 +1034,11 @@ const VIEW_ALIASES: Record<string, View> = {
   tasks: "board",
   kanban: "board",
   taskboard: "board",
-  whiteboard: "canvas",
-  wb: "canvas",
-  notes: "canvas",
-  sticky: "canvas",
-  stickies: "canvas",
+  canvas: "whiteboard",
+  wb: "whiteboard",
+  notes: "whiteboard",
+  sticky: "whiteboard",
+  stickies: "whiteboard",
   statistics: "stats",
   incoming: "inbox",
   customize: "settings",
@@ -1205,7 +1206,7 @@ export function execute(
   }
   const items = w.objects.filter((o) => o.kind !== "arrow")
   const arrows = w.objects.filter((o) => o.kind === "arrow")
-  const item = (prefix: string | undefined, what = "canvas item") => {
+  const item = (prefix: string | undefined, what = "whiteboard item") => {
     if (!prefix) throw new Error(`Name a ${what} by its ID. \`wb list\` shows them.`)
     return resolve(items, prefix)
   }
@@ -1271,7 +1272,7 @@ export function execute(
     ]
     return result(
       w,
-      lines.join("\n") || 'The canvas is empty. Try wb add sticky "Idea".'
+      lines.join("\n") || 'The whiteboard is empty. Try wb add sticky "Idea".'
     )
   }
   if (verb === "wb" && sub === "name") {
@@ -1312,7 +1313,7 @@ export function execute(
             ? `Placed "${file.name}" on the whiteboard.`
             : "Added a file node. Pick its file on the node."
         ),
-        view: "canvas",
+        view: "whiteboard",
       }
     }
     if (aliases[args[0]] === "link") {
@@ -1327,10 +1328,10 @@ export function execute(
             ),
           },
           task
-            ? `Linked "${task.title}" on the whiteboard. Click the node to open the ticket beside the canvas.`
+            ? `Linked "${task.title}" on the whiteboard. Click the node to open the ticket beside the whiteboard.`
             : "Added a ticket link. Pick its ticket on the node."
         ),
-        view: "canvas",
+        view: "whiteboard",
       }
     }
     const next = addWhiteboardObject(
@@ -1344,7 +1345,7 @@ export function execute(
         next,
         `Added ${aliases[args[0]]} to the whiteboard. Drag its header to move it; drop an arrow end on an item to connect. Use Fit to see everything.`
       ),
-      view: "canvas",
+      view: "whiteboard",
     }
   }
   if (verb === "help" || verb === "man" || verb === "?") return result(w, HELP)

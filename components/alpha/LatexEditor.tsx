@@ -577,7 +577,7 @@ function DocumentView({
         )
       }
       notify(
-        `${name} ${existing ? "updated" : "saved"} in Files, beside the document. Tie it to a ticket or place it on the canvas from there.`
+        `${name} ${existing ? "updated" : "saved"} in Files, beside the document. Tie it to a ticket or place it on the whiteboard from there.`
       )
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not save the PDF.")

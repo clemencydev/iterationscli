@@ -13,7 +13,7 @@ import {
   boxBetween,
   selectInBox,
   strokeHit,
-} from "../lib/canvas-selection.ts"
+} from "../lib/whiteboard-selection.ts"
 
 test("marquee supports reverse drags and selects both objects and strokes", () => {
   const w = addWhiteboardObject(initialWorkspace(), "sticky", "A", {

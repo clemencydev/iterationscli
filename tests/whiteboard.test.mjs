@@ -2,12 +2,12 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { initialWorkspace, execute, checkpoint, revert } from "../lib/alpha.ts"
 
-test("wb add creates editable object types with stable IDs and opens canvas", () => {
+test("wb add creates editable object types with stable IDs and opens whiteboard", () => {
   let w = initialWorkspace()
   for (const kind of ["sticky", "kanban", "arrow", "document"]) {
     const result = execute(w, `wb add ${kind} "My ${kind}"`)
     w = result.workspace
-    assert.equal(result.view, "canvas")
+    assert.equal(result.view, "whiteboard")
     assert.equal(w.objects.at(-1).kind, kind)
     assert.equal(w.objects.at(-1).text, `My ${kind}`)
   }

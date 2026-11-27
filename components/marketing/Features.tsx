@@ -22,7 +22,7 @@ const features_content: FeatureItemProps[] = [
 function Features() {
 
     return (
-        <div id="#features" className="bg-black text-white dark:bg-white dark:text-black py-24 border-y border-white/10 dark:border-black/10">
+        <div id="#features" className="bg-black text-white py-24 border-y border-white/10">
             <h2 className="text-3xl font-semibold mb-10 text-center">
                 All of the control, with none of the friction
             </h2>
@@ -30,7 +30,7 @@ function Features() {
             <Carousel>
                 <CarouselContent className="gap-6">
                     {features_content.map((feature) => (
-                        <CarouselItem>
+                        <CarouselItem key={feature.title}>
                             <FeatureItem
                                 sub_text={feature.sub_text}
                                 title={feature.title}
@@ -54,7 +54,7 @@ interface FeatureItemProps {
 
 function FeatureItem({ title, sub_text, video_src }: FeatureItemProps) {
     return (
-        <Card className="p-0 overflow-hidden bg-white/5 dark:bg-black/5 border border-white/10 dark:border-black/10">
+        <Card className="p-0 overflow-hidden bg-white/5 border border-white/10">
             <div className="grid md:grid-cols-2 min-h-[500px]">
 
                 <div className="w-full h-full">
@@ -67,10 +67,10 @@ function FeatureItem({ title, sub_text, video_src }: FeatureItemProps) {
                     />
                 </div>
                 <div className="flex flex-col justify-center p-8">
-                    <h3 className="text-2xl font-bold mb-4 text-white dark:text-black">
+                    <h3 className="text-2xl font-bold mb-4 text-white">
                         {title}
                     </h3>
-                    <p className="text-white/70 dark:text-black/70">
+                    <p className="text-white/70">
                         {sub_text}
                     </p>
                 </div>

@@ -99,7 +99,7 @@ are included.
   units. At 25 WCU that is one save every 8 seconds once the burst allowance is
   spent; on-demand it is $0.000125 per save, about $0.15 per user for an hour
   of editing that saves every 3 seconds.
-- So the workspace has to become many small items: one per ticket, canvas
+- So the workspace has to become many small items: one per ticket, whiteboard
   item, stroke, file, folder and checkpoint (key `user#<id>` + `task#<id>` and
   so on), with only the changed items written. Checkpoint snapshots, the
   largest part, belong in object storage with a pointer item. That turns a save

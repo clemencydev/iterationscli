@@ -11,7 +11,7 @@ import {
 } from "@/lib/alpha"
 import { fileKind, formatBytes, type FileEntry } from "@/lib/files"
 import { describeAnnotation } from "@/lib/annotations"
-import { CanvasVideo } from "./Annotator"
+import { WhiteboardVideo } from "./Annotator"
 import { FileThumb } from "./Shapes"
 import styles from "./whiteboard.module.css"
 import BoardIcon from "./BoardIcon"
@@ -34,6 +34,7 @@ const NAMES: Record<WhiteboardObject["kind"], string> = {
 
 export default function BoardObject({
   item,
+  selected,
   zoom,
   columns,
   tasks,
@@ -49,6 +50,7 @@ export default function BoardObject({
   onOpenFile,
 }: {
   item: WhiteboardObject
+  selected: boolean
   zoom: number
   columns: string[]
   tasks: Task[]
@@ -56,7 +58,7 @@ export default function BoardObject({
   onDelete: () => void
   onTask: (title: string, column: string) => void
   onTaskChange: (id: string, patch: Partial<Task>) => void
-  /** Item an arrow end would attach to at a canvas point. */
+  /** Item an arrow end would attach to at a whiteboard point. */
   findTarget: (
     point: { x: number; y: number },
     exclude?: string
@@ -202,6 +204,7 @@ export default function BoardObject({
       <g
         data-board-item={item.id}
         className={styles.arrowObject}
+        data-selected={selected || undefined}
         onPointerDown={(e) => e.stopPropagation()}
       >
         <line
@@ -211,6 +214,7 @@ export default function BoardObject({
           y2={y2}
           stroke="transparent"
           strokeWidth="18"
+          data-arrow-grip="line"
           style={{ cursor: "move", touchAction: "none" }}
           onPointerDown={(e) => start(e, "move")}
           {...events}
@@ -227,46 +231,6 @@ export default function BoardObject({
         />
         {marker(ends.end, x2, y2, angle)}
         {marker(ends.start, item.x, item.y, angle + Math.PI)}
-        {(["start", "end"] as const).map((end, i) => (
-          <circle
-            key={end}
-            className={styles.arrowHandle}
-            cx={i ? x2 : item.x}
-            cy={i ? y2 : item.y}
-            r={7 / Math.max(zoom, 0.5)}
-            fill="var(--background)"
-            stroke="var(--alpha-accent)"
-            strokeWidth={2 / Math.max(zoom, 0.5)}
-            tabIndex={0}
-            role="button"
-            aria-label={`Move arrow ${end}. Drop it on an item to connect.`}
-            style={{ cursor: "crosshair", touchAction: "none" }}
-            onPointerDown={(e) => start(e, end)}
-            {...events}
-            onKeyDown={(e) => {
-              const { dx, dy } = nudge(e.key)
-              if (!dx && !dy) return
-              e.preventDefault()
-              onChange(
-                end === "end"
-                  ? {
-                      x: item.x,
-                      y: item.y,
-                      width: item.width + dx,
-                      height: item.height + dy,
-                      to: undefined,
-                    }
-                  : {
-                      x: item.x + dx,
-                      y: item.y + dy,
-                      width: item.width - dx,
-                      height: item.height - dy,
-                      from: undefined,
-                    }
-              )
-            }}
-          />
-        ))}
         <foreignObject
           x={(item.x + x2) / 2 - 100}
           y={(item.y + y2) / 2 - 40}
@@ -290,6 +254,48 @@ export default function BoardObject({
             </button>
           </div>
         </foreignObject>
+        {(["start", "end"] as const).map((end, i) => (
+          <circle
+            key={end}
+            className={styles.arrowHandle}
+            data-arrow-grip={end}
+            cx={i ? x2 : item.x}
+            cy={i ? y2 : item.y}
+            r={7 / Math.max(zoom, 0.5)}
+            fill="var(--background)"
+            stroke="var(--alpha-accent)"
+            strokeWidth={2 / Math.max(zoom, 0.5)}
+            tabIndex={0}
+            role="button"
+            aria-label={`Move arrow ${end}. Drop it on an item to connect.`}
+            style={{ cursor: "crosshair", touchAction: "none" }}
+            onPointerDown={(e) => start(e, end)}
+            {...events}
+            onKeyDown={(e) => {
+              if (item.locked) return
+              const { dx, dy } = nudge(e.key)
+              if (!dx && !dy) return
+              e.preventDefault()
+              onChange(
+                end === "end"
+                  ? {
+                      x: item.x,
+                      y: item.y,
+                      width: item.width + dx,
+                      height: item.height + dy,
+                      to: undefined,
+                    }
+                  : {
+                      x: item.x + dx,
+                      y: item.y + dy,
+                      width: item.width - dx,
+                      height: item.height - dy,
+                      from: undefined,
+                    }
+              )
+            }}
+          />
+        ))}
       </g>
     )
   }
@@ -509,7 +515,7 @@ export default function BoardObject({
                         </select>
                         <button
                           aria-label={`Open ${t.title}`}
-                          title="Open ticket beside the canvas"
+                          title="Open ticket beside the whiteboard"
                           onClick={() => onOpenTask(t.id)}
                         >
                           <BoardIcon name="open" size={13} />
@@ -548,7 +554,7 @@ export default function BoardObject({
           />
         ) : isVideo ? (
           <div className={styles.videoNode} onKeyDown={(e) => e.stopPropagation()}>
-            <CanvasVideo key={file.id} file={file} />
+            <WhiteboardVideo key={file.id} file={file} />
           </div>
         ) : item.kind === "file" ? (
           file ? (
@@ -582,7 +588,7 @@ export default function BoardObject({
             <button
               className={styles.linkOpen}
               onClick={() => onOpenTask(linked.id)}
-              title="Open this ticket beside the canvas"
+              title="Open this ticket beside the whiteboard"
             >
               <span
                 className={`${styles.linkState} ${linked.done ? styles.linkDone : ""}`}
@@ -605,7 +611,7 @@ export default function BoardObject({
               {item.taskId
                 ? "This ticket no longer exists. Choose another above."
                 : tasks.length
-                  ? "Choose a ticket above. Clicking this node then opens it beside the canvas."
+                  ? "Choose a ticket above. Clicking this node then opens it beside the whiteboard."
                   : "No tickets yet. Create one on the task board first."}
             </p>
           )

@@ -86,7 +86,7 @@ test("text and ticket-link items can be added from the terminal", () => {
   assert.equal(result.workspace.objects[0].kind, "text")
   assert.equal(result.workspace.objects[0].text, "Hello")
   result = execute(w, `wb add link ${w.tasks[0].id.slice(0, 8)}`)
-  assert.equal(result.view, "canvas")
+  assert.equal(result.view, "whiteboard")
   assert.equal(result.workspace.objects[0].kind, "link")
   assert.equal(result.workspace.objects[0].taskId, w.tasks[0].id)
   assert.throws(() => execute(w, "wb add link missing"), /unambiguous/)
