@@ -183,3 +183,23 @@ test("text is visible only from its in point up to its out point", () => {
   assert.deepEqual([1.99, 2, 2.99, 3, 4].map((at) => textVisibleAt(caption, at)),
     [false, true, true, false, false])
 })
+
+
+test("splitting a video and moving clip 1 behind clip 2 yields clip 2 then clip 1", () => {
+  const original = keptSegments([split(4)], 10)
+  assert.deepEqual(original, [
+    { start: 0, end: 4 },
+    { start: 4, end: 10 },
+  ])
+  const reordered = moveSegment(original, 0, 1)
+  assert.deepEqual(reordered, [
+    { start: 4, end: 10 },
+    { start: 0, end: 4 },
+  ])
+  assert.deepEqual(keptSegments([split(4)], 10, reordered), [
+    { start: 4, end: 10 },
+    { start: 0, end: 4 },
+  ])
+  assert.equal(toRecord(4, reordered), 0)
+  assert.equal(toRecord(0, reordered), 6)
+})

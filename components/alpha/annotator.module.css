@@ -401,16 +401,46 @@
 .media > .stage {
   min-height: 180px;
 }
+.previewHandle {
+  position: relative;
+  flex: 0 0 auto;
+  height: 11px;
+  display: grid;
+  place-items: center;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+.previewHandle::before {
+  content: "";
+  width: 36px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--dim);
+  opacity: 0.55;
+  transition: background-color 0.12s, opacity 0.12s, width 0.12s;
+}
+.previewHandle:hover,
+.previewHandle[data-dragging],
+.previewHandle:focus-visible {
+  background: var(--hover);
+  border-top-color: var(--alpha-accent);
+  outline: none;
+}
+.previewHandle:hover::before,
+.previewHandle[data-dragging]::before,
+.previewHandle:focus-visible::before {
+  width: 52px;
+  background: var(--alpha-accent);
+  opacity: 1;
+}
 .transport {
   border-top: 1px solid var(--line);
   gap: 6px;
 }
-.previewSize {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.previewSize input { width: 6rem; }
 .transport code {
   margin: 0 6px;
   font-size: 12px;
@@ -477,8 +507,20 @@
   height: 10px;
 }
 .clip {
+  display: flex;
+  align-items: center;
+  padding: 0 5px;
+  overflow: hidden;
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--foreground);
   background: color-mix(in srgb, var(--alpha-accent) 38%, transparent);
   border-right: 2px solid var(--background);
+}
+.clip > span {
+  pointer-events: none;
+  white-space: nowrap;
 }
 .clip[data-odd] {
   background: color-mix(in srgb, var(--alpha-accent) 24%, transparent);
@@ -572,7 +614,13 @@
   gap: 6px;
   padding: 6px 12px;
 }
-.sequence > div {
+.sequenceItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+.clipCard {
   display: inline-flex;
   max-width: 100%;
   align-items: center;
@@ -581,20 +629,41 @@
   border: 1px solid var(--line);
   border-radius: var(--radius);
   cursor: grab;
+  touch-action: none;
+  user-select: none;
 }
-.clip[data-clip-index], .textBar { cursor: grab; }
-.clip[data-selected], .sequence > div[data-selected] {
+.clip[data-clip-index] { cursor: pointer; }
+.textBar { cursor: grab; }
+.clip[data-selected], .clipCard[data-selected] {
   outline: 2px solid var(--foreground);
   outline-offset: -2px;
 }
-.clip[data-drop], .sequence > div[data-drop] { outline: 2px solid var(--alpha-accent); outline-offset: -2px; }
-.sequence > div[data-dragging] { opacity: .55; }
+.clipCard[data-selected] {
+  border-color: var(--alpha-accent);
+  background: color-mix(in srgb, var(--alpha-accent) 14%, var(--surface));
+}
+.clip[data-drop], .clipCard[data-drop] { outline: 2px solid var(--alpha-accent); outline-offset: -2px; }
+.clipCard[data-dragging] {
+  opacity: .55;
+  cursor: grabbing;
+}
 .annotator .sequence button { padding: 3px 6px; font-size: 11px; }
-.sequence > div button:first-child {
+.clipCard button:first-child {
   cursor: grab;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.annotator .clipSlot {
+  padding: 3px 8px;
+  font-size: 11px;
+  border: 1px dashed var(--alpha-accent);
+  background: color-mix(in srgb, var(--alpha-accent) 12%, transparent);
+  color: var(--alpha-accent);
+}
+.annotator .clipSlot:hover,
+.annotator .clipSlot[data-drop] {
+  background: color-mix(in srgb, var(--alpha-accent) 24%, transparent);
 }
 
 .mediaError {

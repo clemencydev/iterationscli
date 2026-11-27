@@ -1109,11 +1109,17 @@ function MediaStage({
   const [muted, setMuted] = useState(false)
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const failed = !!sourceUrl && failedUrl === sourceUrl
-  const [previewHeight, setPreviewHeight] = useState(46)
+  const mediaContainer = useRef<HTMLDivElement>(null)
+  const [previewHeight, setPreviewHeight] = useState<number | null>(null)
+  const [resizingPreview, setResizingPreview] = useState(false)
+  const previewResize = useRef<{ y: number; height: number } | null>(null)
   const [selectedClipStart, setSelectedClipStart] = useState<number | null>(null)
   const selectedClipIndex = segments.findIndex((clip) => clip.start === selectedClipStart)
   const [dragged, setDragged] = useState<number | null>(null)
   const [dropIndex, setDropIndex] = useState<number | null>(null)
+  const [dropSlot, setDropSlot] = useState<number | null>(null)
+  const sequenceDrag = useRef<{ index: number; x: number; y: number; active: boolean } | null>(null)
+  const suppressClipClick = useRef(false)
   const middleDrag = useRef<
     | { kind: "clip"; index: number; x: number; y: number }
     | { kind: "text"; id: string; x: number; start: number; length: number; scale: number }
@@ -1290,6 +1296,15 @@ function MediaStage({
     const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-clip-index]")
     return hit && e.currentTarget.contains(hit) ? Number(hit.dataset.clipIndex) : null
   }
+  function slotUnderPointer(e: ReactPointerEvent<HTMLDivElement>) {
+    const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-clip-slot]")
+    return hit && e.currentTarget.contains(hit) ? Number(hit.dataset.clipSlot) : null
+  }
+  function maxPreviewHeight() {
+    const containerHeight = mediaContainer.current?.clientHeight ?? 0
+    const windowLimit = typeof window === "undefined" ? 800 : Math.round(window.innerHeight * 0.85)
+    return Math.max(240, containerHeight - 96, windowLimit)
+  }
   function textDropAt(x: number) {
     const drag = middleDrag.current
     if (drag?.kind !== "text") return null
@@ -1300,12 +1315,13 @@ function MediaStage({
     middleDrag.current = null
     setDragged(null)
     setDropIndex(null)
+    setDropSlot(null)
     setTextPreview(null)
   }
 
   const stage = (
     <div className={styles.stage} ref={space}
-      style={video && edit ? { flex: "none", height: `${previewHeight}dvh`, minHeight: 120 } : undefined}>
+      style={video && edit ? { flex: "none", height: previewHeight === null ? "46dvh" : `${previewHeight}px`, minHeight: 120 } : undefined}>
       {(failed || sourceUrl === null) && <span role="status" className={styles.mediaError}>
         {failed ? "This browser could not play the video." : "Clip unavailable on this device."}
       </span>}
@@ -1456,6 +1472,7 @@ function MediaStage({
 
   return (
     <div
+      ref={mediaContainer}
       className={styles.media}
       tabIndex={-1}
       onAuxClick={(e) => { if (e.button === 1) e.preventDefault() }}
@@ -1509,17 +1526,32 @@ function MediaStage({
       }}
       // Keys for editing, while the keyboard is in the player and not in a field.
       onKeyDown={(e) => {
+        const target = e.target as HTMLElement
         if (
           e.ctrlKey ||
           e.metaKey ||
           e.altKey ||
-          (e.target as HTMLElement).closest("input,textarea,select,button")
+          target.closest("input,textarea,select")
         )
           return
         const key = e.key.toLowerCase()
-        if (selectedClipIndex >= 0 && (key === "arrowleft" || key === "arrowright")) {
+        if (key === "escape" && selectedClipIndex >= 0) {
+          setSelectedClipStart(null)
+          e.preventDefault()
+          return
+        }
+        const inButton = !!target.closest("button")
+        if (
+          selectedClipIndex >= 0 &&
+          (key === "arrowleft" || key === "arrowright") &&
+          (!inButton || !!target.closest("[data-clip-select]"))
+        ) {
           moveClip(selectedClipIndex, selectedClipIndex + (key === "arrowleft" ? -1 : 1))
-        } else if (key === " ") toggle()
+          e.preventDefault()
+          return
+        }
+        if (inButton) return
+        if (key === " ") toggle()
         else if (key === "arrowleft") seek(time - (e.shiftKey ? 1 / fps : 1))
         else if (key === "arrowright") seek(time + (e.shiftKey ? 1 / fps : 1))
         else if (key === "i") setRange((r) => ({ ...r, in: time }))
@@ -1530,15 +1562,53 @@ function MediaStage({
       }}
     >
       {stage}
+      {video && (
+        <div
+          className={styles.previewHandle}
+          data-dragging={resizingPreview || undefined}
+          role="separator"
+          tabIndex={0}
+          aria-label="Resize video preview"
+          aria-orientation="horizontal"
+          aria-valuemin={120}
+          aria-valuemax={Math.max(600, Math.round((size.height || 320) * 1.5))}
+          aria-valuenow={Math.round(previewHeight ?? (size.height || 320))}
+          title="Drag to resize preview · double-click to reset"
+          onPointerDown={(e) => {
+            if (e.button !== 0 || !space.current) return
+            e.preventDefault()
+            e.stopPropagation()
+            previewResize.current = {
+              y: e.clientY,
+              height: space.current.getBoundingClientRect().height,
+            }
+            setResizingPreview(true)
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }}
+          onPointerMove={(e) => {
+            const drag = previewResize.current
+            if (!drag) return
+            setPreviewHeight(Math.round(clamp(drag.height + (e.clientY - drag.y), 120, maxPreviewHeight())))
+          }}
+          onPointerUp={() => {
+            previewResize.current = null
+            setResizingPreview(false)
+          }}
+          onPointerCancel={() => {
+            previewResize.current = null
+            setResizingPreview(false)
+          }}
+          onDoubleClick={() => setPreviewHeight(null)}
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return
+            e.preventDefault()
+            e.stopPropagation()
+            const current = previewHeight ?? space.current?.getBoundingClientRect().height ?? 320
+            setPreviewHeight(Math.round(clamp(current + (e.key === "ArrowDown" ? 24 : -24), 120, maxPreviewHeight())))
+          }}
+        />
+      )}
       <div className={styles.transport}>
-        {video && (
-          <label className={styles.previewSize}>
-            Preview size
-            <input type="range" min={20} max={80} value={previewHeight}
-              aria-valuetext={`${previewHeight}% of window height`}
-              onChange={(e) => setPreviewHeight(e.currentTarget.valueAsNumber)} />
-          </label>
-        )}
         <button
           onClick={toggle}
           aria-label={playing ? "Pause" : "Play"}
@@ -1623,13 +1693,15 @@ function MediaStage({
               data-clip-index={video ? i : undefined}
               data-selected={selectedClipIndex === i || undefined}
               data-drop={dropIndex === i || undefined}
-              title={`Clip ${i + 1} · Middle-click to select, then use Left or Right to swap`}
+              title={video ? `Clip ${i + 1} · Select in Clip order or middle-drag to reorder` : undefined}
               data-odd={i % 2 ? "" : undefined}
               style={{
                 left: percent(s.start),
                 width: percent(s.end - s.start),
               }}
-            />
+            >
+              {video && segments.length > 1 && <span>{i + 1}</span>}
+            </i>
           ))}
           {cuts.map((c) => (
             <i
@@ -1686,40 +1758,147 @@ function MediaStage({
         <i className={styles.playhead} style={{ left: percent(time) }} />
       </div>
       {video && segments.length > 0 && (
-        <div className={styles.sequence} role="group" aria-label="Clip order">
+        <div
+          className={styles.sequence}
+          role="group"
+          aria-label="Clip order"
+          onPointerMove={(e) => {
+            const drag = sequenceDrag.current
+            if (!drag) return
+            if (!drag.active) {
+              if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return
+              drag.active = true
+              media.current?.pause()
+              setDragged(drag.index)
+              e.currentTarget.setPointerCapture(e.pointerId)
+            }
+            setDropIndex(clipUnderPointer(e))
+            setDropSlot(slotUnderPointer(e))
+          }}
+          onPointerUp={(e) => {
+            const drag = sequenceDrag.current
+            sequenceDrag.current = null
+            if (!drag || e.button !== 0) return
+            if (drag.active) {
+              suppressClipClick.current = true
+              requestAnimationFrame(() => { suppressClipClick.current = false })
+              const slot = slotUnderPointer(e)
+              const target = clipUnderPointer(e)
+              if (slot !== null && slot !== drag.index && slot !== drag.index + 1) {
+                moveClip(drag.index, slot > drag.index ? slot - 1 : slot)
+              } else if (target !== null && target !== drag.index) {
+                moveClip(drag.index, target)
+              }
+              setDragged(null)
+              setDropIndex(null)
+              setDropSlot(null)
+            }
+          }}
+          onLostPointerCapture={(e) => {
+            if (e.target === e.currentTarget && sequenceDrag.current) {
+              sequenceDrag.current = null
+              setDragged(null)
+              setDropIndex(null)
+              setDropSlot(null)
+            }
+          }}
+        >
           <strong>Clip order</strong>
           <span role="status">{selectedClipIndex >= 0
-            ? `Clip ${selectedClipIndex + 1} selected · ←/→ to swap`
-            : "Middle-click a clip, then use ←/→ to swap"}</span>
-          <button onClick={() => { setPreviewCuts(true); go(segments[0].start, true) }}>Play sequence</button>
+            ? `Clip ${selectedClipIndex + 1} selected · click Move here, drag, or press ←/→`
+            : segments.length > 1
+              ? "Click a clip to select, or drag to reorder"
+              : "Split the video to create multiple clips"}</span>
+          <button type="button" onClick={() => { setPreviewCuts(true); go(segments[0].start, true) }}>Play sequence</button>
           {segments.map((s, i) => {
             const source = sources.find((part) => s.start < part.end)!
+            const showSlotBefore =
+              selectedClipIndex >= 0 &&
+              i !== selectedClipIndex &&
+              i !== selectedClipIndex + 1
             return (
-              <div key={s.start} draggable data-clip-index={i} data-selected={selectedClipIndex === i || undefined}
-                data-drop={dropIndex === i || undefined} data-dragging={dragged === i || undefined}
-                onDragStart={(e) => {
-                  e.dataTransfer.setData("application/x-iterations-segment", String(i))
-                  e.dataTransfer.effectAllowed = "move"
-                  setDragged(i)
-                }}
-                onDragEnd={() => setDragged(null)}
-                onDragOver={(e) => { if (dragged !== null) e.preventDefault() }}
-                onDrop={(e) => {
-                  if (dragged === null) return
-                  e.preventDefault()
-                  moveClip(dragged, i)
-                  setDragged(null)
-                }}>
-                <button title="Seek to clip" onClick={() => go(s.start, false)}>
-                  {i + 1}. {source.name} · {clock(s.start - source.start)}–{clock(s.end - source.start)}
-                </button>
-                <button aria-label={`Move clip ${i + 1} earlier`} disabled={!i}
-                  onClick={() => moveClip(i, i - 1)}>←</button>
-                <button aria-label={`Move clip ${i + 1} later`} disabled={i === segments.length - 1}
-                  onClick={() => moveClip(i, i + 1)}>→</button>
-              </div>
+              <span key={s.start} className={styles.sequenceItem}>
+                {showSlotBefore && (
+                  <button
+                    type="button"
+                    className={styles.clipSlot}
+                    data-clip-slot={i}
+                    data-drop={dropSlot === i || undefined}
+                    aria-label={`Move clip ${selectedClipIndex + 1} to position ${i > selectedClipIndex ? i : i + 1}`}
+                    title={`Move Clip ${selectedClipIndex + 1} here`}
+                    onClick={() => moveClip(selectedClipIndex, i > selectedClipIndex ? i - 1 : i)}
+                  >
+                    Move here
+                  </button>
+                )}
+                <div
+                  className={styles.clipCard}
+                  data-clip-index={i}
+                  data-selected={selectedClipIndex === i || undefined}
+                  data-drop={dropIndex === i || undefined}
+                  data-dragging={dragged === i || undefined}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0 || segments.length < 2) return
+                    if ((e.target as HTMLElement).closest("[data-clip-step]")) return
+                    sequenceDrag.current = { index: i, x: e.clientX, y: e.clientY, active: false }
+                  }}
+                >
+                  <button
+                    type="button"
+                    data-clip-select=""
+                    title="Click to select and seek · drag to reorder"
+                    onClick={() => {
+                      if (suppressClipClick.current) {
+                        suppressClipClick.current = false
+                        return
+                      }
+                      setSelectedClipStart((previous) => previous === s.start ? null : s.start)
+                      go(s.start, false)
+                    }}
+                  >
+                    {i + 1}. {source.name} · {clock(s.start - source.start)}–{clock(s.end - source.start)}
+                  </button>
+                  <button
+                    type="button"
+                    data-clip-step=""
+                    aria-label={`Move clip ${i + 1} earlier`}
+                    disabled={!i}
+                    onClick={() => {
+                      setSelectedClipStart(s.start)
+                      moveClip(i, i - 1)
+                    }}
+                  >
+                    ←
+                  </button>
+                  <button
+                    type="button"
+                    data-clip-step=""
+                    aria-label={`Move clip ${i + 1} later`}
+                    disabled={i === segments.length - 1}
+                    onClick={() => {
+                      setSelectedClipStart(s.start)
+                      moveClip(i, i + 1)
+                    }}
+                  >
+                    →
+                  </button>
+                </div>
+              </span>
             )
           })}
+          {selectedClipIndex >= 0 && selectedClipIndex < segments.length - 1 && (
+            <button
+              type="button"
+              className={styles.clipSlot}
+              data-clip-slot={segments.length}
+              data-drop={dropSlot === segments.length || undefined}
+              aria-label={`Move clip ${selectedClipIndex + 1} to the end`}
+              title={`Move Clip ${selectedClipIndex + 1} here`}
+              onClick={() => moveClip(selectedClipIndex, segments.length - 1)}
+            >
+              Move here
+            </button>
+          )}
         </div>
       )}
       {video && (
@@ -1727,7 +1906,7 @@ function MediaStage({
           {duration
             ? `${segments.length} clip${segments.length === 1 ? "" : "s"} · ${clock(kept)} of ${clock(duration)} kept`
             : "Reading the video…"}
-          {duration > 0 && " · Middle-drag a clip onto another to reorder. Drag a text bar with the middle button to change its timing, or drag the text on the picture to place it."}
+          {duration > 0 && " · Click a clip in Clip order to select and move it, or drag a clip to reorder. Middle-drag a text bar to change its timing, or drag the text on the picture to place it."}
         </p>
       )}
       <div className={styles.lists}>
