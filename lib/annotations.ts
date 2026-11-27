@@ -233,6 +233,36 @@ export function textVisibleAt(text: Segment, time: number) {
   return time >= text.start && time < text.end
 }
 
+export type TimelineClip = {
+  index: number
+  source: Segment
+  start: number
+  end: number
+}
+
+/** Sequence-time positions for each kept clip in playback order. */
+export function timelineLayout(segments: Segment[]): TimelineClip[] {
+  let elapsed = 0
+  return segments.map((source, index) => {
+    const length = source.end - source.start
+    const clip = { index, source, start: elapsed, end: elapsed + length }
+    elapsed += length
+    return clip
+  })
+}
+
+/** Where a moment on the edited timeline lands in the source; null if empty. */
+export function fromRecord(at: number, segments: Segment[]): number | null {
+  if (!segments.length) return null
+  let remaining = Math.max(0, at)
+  for (const segment of segments) {
+    const length = segment.end - segment.start
+    if (remaining < length) return segment.start + remaining
+    remaining -= length
+  }
+  return segments[segments.length - 1].end
+}
+
 /** Where a moment of the source lands once the cuts are made; null if cut. */
 export function toRecord(at: number, segments: Segment[]): number | null {
   let elapsed = 0

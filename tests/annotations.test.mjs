@@ -7,6 +7,7 @@ import {
   editsCsv,
   editsEdl,
   editsSrt,
+  fromRecord,
   keptSegments,
   marksCsv,
   moveSegment,
@@ -15,6 +16,7 @@ import {
   recordRanges,
   srtTime,
   tidyEdits,
+  timelineLayout,
   timecode,
   toRecord,
 } from "../lib/annotations.ts"
@@ -202,4 +204,15 @@ test("splitting a video and moving clip 1 behind clip 2 yields clip 2 then clip 
   ])
   assert.equal(toRecord(4, reordered), 0)
   assert.equal(toRecord(0, reordered), 6)
+})
+
+test("edited timeline layout places reordered clips sequentially and maps back to source time", () => {
+  const reordered = moveSegment(keptSegments([split(19)], 87), 0, 1)
+  assert.deepEqual(timelineLayout(reordered), [
+    { index: 0, source: { start: 19, end: 87 }, start: 0, end: 68 },
+    { index: 1, source: { start: 0, end: 19 }, start: 68, end: 87 },
+  ])
+  assert.equal(fromRecord(11, reordered), 30)
+  assert.equal(fromRecord(70, reordered), 2)
+  assert.equal(fromRecord(10, []), null)
 })

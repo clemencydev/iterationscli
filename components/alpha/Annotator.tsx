@@ -23,9 +23,12 @@ import {
   editsEdl,
   editsSrt,
   FRAME_RATES,
+  fromRecord,
   keptSegments,
   moveSegment,
+  recordRanges,
   textVisibleAt,
+  timelineLayout,
   toRecord,
   videoSources,
   marksCsv,
@@ -1093,8 +1096,6 @@ function MediaStage({
   const extraUrl = useBlobUrl(activeSource.blob === file.blob ? undefined : activeSource.blob)
   const sourceUrl = activeSource.blob === file.blob ? url : extraUrl
   const kept = segments.reduce((sum, s) => sum + (s.end - s.start), 0)
-  const percent = (seconds: number) =>
-    `${duration ? clamp(seconds / duration) * 100 : 0}%`
 
   const sequence = previewCuts && video ? segments : sources
   const pending = useRef<{ seconds: number; play: boolean } | null>(
@@ -1119,6 +1120,7 @@ function MediaStage({
   const [dropIndex, setDropIndex] = useState<number | null>(null)
   const [dropSlot, setDropSlot] = useState<number | null>(null)
   const sequenceDrag = useRef<{ index: number; x: number; y: number; active: boolean } | null>(null)
+  const timelineClipDrag = useRef<{ index: number; x: number; y: number; active: boolean } | null>(null)
   const suppressClipClick = useRef(false)
   const middleDrag = useRef<
     | { kind: "clip"; index: number; x: number; y: number }
@@ -1252,19 +1254,51 @@ function MediaStage({
     if (time <= 0.01 || time >= duration - 0.01 || edits.some((e) => e.kind === "split" && e.at === time)) return
     setEdits([...edits, { id: uid(), kind: "split", at: time }])
   }
+  const editedView = video && previewCuts && kept > 0
+  const timelineDuration = editedView ? kept : duration
+  const timelinePercent = (seconds: number) =>
+    `${timelineDuration ? clamp(seconds / timelineDuration) * 100 : 0}%`
+  const timelineClips = useMemo(
+    () =>
+      editedView
+        ? timelineLayout(segments)
+        : segments.map((source, index) => ({
+            index,
+            source,
+            start: source.start,
+            end: source.end,
+          })),
+    [editedView, segments]
+  )
+  const timelineTime = editedView ? (finished ? kept : toRecord(time, segments) ?? 0) : time
+  const rangeIn = range.in !== undefined ? (editedView ? toRecord(range.in, segments) : range.in) : null
+  const rangeOut = range.out !== undefined ? (editedView ? toRecord(range.out, segments) : range.out) : null
   const hasRange =
-    range.in !== undefined && range.out !== undefined && range.out > range.in
+    range.in !== undefined &&
+    range.out !== undefined &&
+    (range.out > range.in || (editedView && rangeIn !== null && rangeOut !== null && rangeIn !== rangeOut))
   const cut = () => {
     if (!hasRange) return
-    setEdits([
-      ...edits,
-      { id: uid(), kind: "cut", start: range.in!, end: range.out! },
-    ])
+    if (editedView && rangeIn !== null && rangeOut !== null && range.out! <= range.in!) {
+      const lo = Math.min(rangeIn, rangeOut)
+      const hi = Math.max(rangeIn, rangeOut)
+      const added = timelineClips.flatMap((clip) => {
+        const start = clip.source.start + Math.max(0, lo - clip.start)
+        const end = clip.source.start + Math.min(clip.source.end - clip.source.start, hi - clip.start)
+        return end - start > 0.001 ? [{ id: uid(), kind: "cut" as const, start, end }] : []
+      })
+      if (added.length) setEdits([...edits, ...added])
+    } else {
+      setEdits([
+        ...edits,
+        { id: uid(), kind: "cut", start: range.in!, end: range.out! },
+      ])
+    }
     setRange({})
   }
   const addText = () => {
-    const start = hasRange ? range.in! : time
-    const end = hasRange ? range.out! : Math.min(duration || time + 3, time + 3)
+    const start = hasRange && range.out! > range.in! ? range.in! : time
+    const end = hasRange && range.out! > range.in! ? range.out! : Math.min(duration || time + 3, time + 3)
     if (end <= start) return
     const id = uid()
     setEdits([
@@ -1276,7 +1310,15 @@ function MediaStage({
   }
   const scrub = (e: ReactPointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect()
-    seek(clamp((e.clientX - rect.left) / rect.width) * duration)
+    const at = clamp((e.clientX - rect.left) / rect.width) * timelineDuration
+    if (!editedView) return seek(at)
+    if (at >= kept - 0.001 && segments.length) {
+      const last = segments.at(-1)!
+      go(Math.max(last.start, last.end - 0.001), pending.current?.play ?? playing, true)
+      return
+    }
+    const sourceAt = fromRecord(at, segments)
+    if (sourceAt !== null) seek(sourceAt)
   }
   const sorted = tidyEdits(edits, duration || Infinity)
   const texts = sorted.filter(
@@ -1286,11 +1328,43 @@ function MediaStage({
   const shown = visibleRanges.filter(
     (t) => sourceUrl && textVisibleAt(t, time)
   )
+  const timelineTextBars = editedView
+    ? visibleRanges.flatMap((t) =>
+        recordRanges(t, segments).map((r, part) => ({
+          key: `${t.id}-${part}`,
+          id: t.id,
+          text: t.text,
+          start: r.start,
+          end: r.end,
+        }))
+      )
+    : visibleRanges.map((t) => ({
+        key: t.id,
+        id: t.id,
+        text: t.text,
+        start: t.start,
+        end: t.end,
+      }))
+  const timelineMarks = editedView
+    ? marks.flatMap((m) => {
+        const at = toRecord(m.at, segments)
+        return at === null ? [] : [{ ...m, at }]
+      })
+    : marks
 
   function moveClip(from: number, to: number) {
     if (!edit || from === to || to < 0 || to >= segments.length) return
     media.current?.pause()
-    edit({ clipOrder: moveSegment(segments, from, to) })
+    const nextOrder = moveSegment(segments, from, to)
+    if (editedView) {
+      const recordPos = finished ? kept : toRecord(time, segments) ?? 0
+      const last = nextOrder.at(-1)!
+      const targetSource = recordPos >= kept - 0.001
+        ? Math.max(last.start, last.end - 0.001)
+        : fromRecord(recordPos, nextOrder)
+      if (targetSource !== null) go(targetSource, false, finished)
+    }
+    edit({ clipOrder: nextOrder })
   }
   function clipUnderPointer(e: ReactPointerEvent<HTMLDivElement>) {
     const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-clip-index]")
@@ -1308,7 +1382,8 @@ function MediaStage({
   function textDropAt(x: number) {
     const drag = middleDrag.current
     if (drag?.kind !== "text") return null
-    const start = clamp(drag.start + (x - drag.x) * drag.scale, 0, duration - drag.length)
+    const at = clamp(drag.start + (x - drag.x) * drag.scale, 0, Math.max(0, timelineDuration - drag.length))
+    const start = editedView ? (fromRecord(at, segments) ?? at) : at
     return { id: drag.id, start, end: start + drag.length }
   }
   function clearMiddleDrag() {
@@ -1483,11 +1558,12 @@ function MediaStage({
         const clip = target.closest<HTMLElement>("[data-clip-index]")
         if (text) {
           const width = target.parentElement!.getBoundingClientRect().width
-          if (!width) return
+          if (!width || !timelineDuration) return
+          const barStart = editedView ? (toRecord(text.start, segments) ?? 0) : text.start
           setSelected(text.id)
           middleDrag.current = {
-            kind: "text", id: text.id, x: e.clientX, start: text.start,
-            length: Math.min(duration, text.end - text.start), scale: duration / width,
+            kind: "text", id: text.id, x: e.clientX, start: barStart,
+            length: Math.min(timelineDuration, text.end - text.start), scale: timelineDuration / width,
           }
         } else if (clip) {
           const index = Number(clip.dataset.clipIndex)
@@ -1673,89 +1749,132 @@ function MediaStage({
         tabIndex={0}
         aria-label="Playhead"
         aria-valuemin={0}
-        aria-valuemax={Math.round(duration)}
-        aria-valuenow={Math.round(time)}
-        aria-valuetext={clock(time)}
+        aria-valuemax={Math.round(timelineDuration)}
+        aria-valuenow={Math.round(timelineTime)}
+        aria-valuetext={clock(timelineTime)}
         onPointerDown={(e) => {
-          if (!duration || e.button !== 0) return
+          if (!timelineDuration || e.button !== 0) return
           e.currentTarget.setPointerCapture(e.pointerId)
+          const hitIndex = video && segments.length > 1 ? clipUnderPointer(e) : null
+          if (hitIndex !== null && hitIndex === selectedClipIndex) {
+            timelineClipDrag.current = { index: hitIndex, x: e.clientX, y: e.clientY, active: false }
+            return
+          }
           scrub(e)
         }}
         onPointerMove={(e) => {
+          const drag = timelineClipDrag.current
+          if (drag) {
+            if (!drag.active) {
+              if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return
+              drag.active = true
+              media.current?.pause()
+              setDragged(drag.index)
+            }
+            setDropIndex(clipUnderPointer(e))
+            return
+          }
           if (e.currentTarget.hasPointerCapture(e.pointerId)) scrub(e)
+        }}
+        onPointerUp={(e) => {
+          const drag = timelineClipDrag.current
+          timelineClipDrag.current = null
+          if (!drag) return
+          if (drag.active) {
+            const target = clipUnderPointer(e)
+            if (target !== null && target !== drag.index) moveClip(drag.index, target)
+            setDragged(null)
+            setDropIndex(null)
+          } else {
+            scrub(e)
+          }
+        }}
+        onLostPointerCapture={() => {
+          if (timelineClipDrag.current) {
+            timelineClipDrag.current = null
+            setDragged(null)
+            setDropIndex(null)
+          }
         }}
       >
         <div className={styles.lane}>
-          {segments.map((s, i) => (
+          {timelineClips.map((c) => (
             <i
-              key={`${s.start}-${s.end}`}
+              key={`${c.source.start}-${c.source.end}`}
               className={styles.clip}
-              data-clip-index={video ? i : undefined}
-              data-selected={selectedClipIndex === i || undefined}
-              data-drop={dropIndex === i || undefined}
-              title={video ? `Clip ${i + 1} · Select in Clip order or middle-drag to reorder` : undefined}
-              data-odd={i % 2 ? "" : undefined}
+              data-clip-index={video ? c.index : undefined}
+              data-selected={selectedClipIndex === c.index || undefined}
+              data-drop={dropIndex === c.index || undefined}
+              data-dragging={dragged === c.index || undefined}
+              title={
+                video
+                  ? selectedClipIndex === c.index
+                    ? `Clip ${c.index + 1} (selected) · Drag onto another clip to reorder`
+                    : `Clip ${c.index + 1} · Click to scrub, or select in Clip order to drag`
+                  : undefined
+              }
+              data-odd={c.index % 2 ? "" : undefined}
               style={{
-                left: percent(s.start),
-                width: percent(s.end - s.start),
+                left: timelinePercent(c.start),
+                width: timelinePercent(c.end - c.start),
               }}
             >
-              {video && segments.length > 1 && <span>{i + 1}</span>}
+              {video && timelineClips.length > 1 && <span>{c.index + 1}</span>}
             </i>
           ))}
-          {cuts.map((c) => (
+          {!editedView && cuts.map((c) => (
             <i
               key={`cut-${c.start}`}
               className={styles.cut}
               title={`Cut ${clock(c.start)} – ${clock(c.end)}`}
               style={{
-                left: percent(c.start),
-                width: percent(c.end - c.start),
+                left: timelinePercent(c.start),
+                width: timelinePercent(c.end - c.start),
               }}
             />
           ))}
         </div>
         {video && (
           <div className={styles.lane} data-thin="">
-            {visibleRanges.map((t) => (
+            {timelineTextBars.map((t) => (
               <i
-                key={t.id}
+                key={t.key}
                 className={styles.textBar}
                 data-text-id={t.id}
                 data-selected={t.id === selected ? "" : undefined}
                 title={`${t.text} · Middle-drag to move its time range`}
                 style={{
-                  left: percent(t.start),
-                  width: percent(t.end - t.start),
+                  left: timelinePercent(t.start),
+                  width: timelinePercent(t.end - t.start),
                 }}
               />
             ))}
           </div>
         )}
-        {hasRange && (
+        {rangeIn !== null && rangeOut !== null && rangeIn !== rangeOut && (
           <i
             className={styles.selection}
             style={{
-              left: percent(range.in!),
-              width: percent(range.out! - range.in!),
+              left: timelinePercent(Math.min(rangeIn, rangeOut)),
+              width: timelinePercent(Math.abs(rangeOut - rangeIn)),
             }}
           />
         )}
-        {range.in !== undefined && (
-          <i className={styles.bound} style={{ left: percent(range.in) }} />
+        {rangeIn !== null && (
+          <i className={styles.bound} style={{ left: timelinePercent(rangeIn) }} />
         )}
-        {range.out !== undefined && (
-          <i className={styles.bound} style={{ left: percent(range.out) }} />
+        {rangeOut !== null && (
+          <i className={styles.bound} style={{ left: timelinePercent(rangeOut) }} />
         )}
-        {marks.map((m) => (
+        {timelineMarks.map((m) => (
           <i
             key={m.id}
             className={styles.mark}
             title={`${clock(m.at)}  ${m.text}`}
-            style={{ left: percent(m.at) }}
+            style={{ left: timelinePercent(m.at) }}
           />
         ))}
-        <i className={styles.playhead} style={{ left: percent(time) }} />
+        <i className={styles.playhead} style={{ left: timelinePercent(timelineTime) }} />
       </div>
       {video && segments.length > 0 && (
         <div

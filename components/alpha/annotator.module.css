@@ -633,6 +633,11 @@
   user-select: none;
 }
 .clip[data-clip-index] { cursor: pointer; }
+.clip[data-clip-index][data-selected] { cursor: grab; }
+.clip[data-clip-index][data-dragging] {
+  opacity: .55;
+  cursor: grabbing;
+}
 .textBar { cursor: grab; }
 .clip[data-selected], .clipCard[data-selected] {
   outline: 2px solid var(--foreground);
