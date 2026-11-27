@@ -264,6 +264,7 @@ function Editor({
   const annotation = drafts[file.id] ?? file.annotation ?? EMPTY
   const dirty = file.id in drafts
   const [tie, setTie] = useState(true)
+  const [sideOpen, setSideOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [revision, setRevision] = useState(0)
   // The length of the audio or video, once the browser has read it.
@@ -418,6 +419,15 @@ function Editor({
           </button>
         )}
         <button
+          type="button"
+          aria-expanded={sideOpen}
+          aria-pressed={sideOpen}
+          onClick={() => setSideOpen((open) => !open)}
+          title="Show or hide clips, tickets, notes and export"
+        >
+          {sideOpen ? "Hide panel" : "Panel"}
+        </button>
+        <button
           className={styles.save}
           disabled={saving || (!dirty && !!file.copyOf)}
           onClick={() => void save()}
@@ -466,262 +476,264 @@ function Editor({
             <Preview url={url} kind={kind} file={file} />
           )}
         </div>
-        <aside className={styles.side}>
-          {kind === "video" && (
-            <Section title="Project clips">
-              {holder && <small>{folderPath(w, holder.id)}</small>}
-              <label className={styles.importButton}>
-                {importing ? "Importing…" : "Import clips…"}
-                <input type="file" accept="video/*" multiple disabled={importing}
-                  onChange={async (e) => {
-                    const picked = [...(e.target.files ?? [])]
-                    e.target.value = ""
-                    if (!picked.length) return
-                    setImporting(true)
-                    try { await onImport(picked, { videoId: file.id }) }
-                    finally { setImporting(false) }
-                  }}
-                />
-              </label>
-              {clipFiles.map((clip) => (
-                <ProjectClip key={clip.id} file={clip} ready={duration > 0}
-                  onAdd={(source) => edit({ sources: [...(annotation.sources ?? []), source] })} />
-              ))}
-            </Section>
-          )}
-          <Section title="Tied to">
-            <div className={styles.chips}>
-              {tasks.map((id) => {
-                const task = w.tasks.find((t) => t.id === id)!
-                const direct = file.taskIds?.includes(id)
-                return (
-                  <span key={id} className={styles.chip}>
-                    <button
-                      onClick={() => onOpenTask(id)}
-                      title="Open this ticket"
-                    >
-                      {task.title}
-                    </button>
-                    {direct ? (
-                      <button
-                        aria-label={`Untie from ${task.title}`}
-                        title="Untie"
-                        onClick={() =>
-                          change((c) => tieFile(c, file.id, id, false))
-                        }
-                      >
-                        ×
-                      </button>
-                    ) : (
-                      <small title="Through the folder this file is in">
-                        folder
-                      </small>
-                    )}
-                  </span>
-                )
-              })}
-              {places.objects.length > 0 && (
-                <span className={styles.chip}>
-                  whiteboard × {places.objects.length}
-                </span>
-              )}
-              {!tasks.length && !places.objects.length && (
-                <small>Not tied to a ticket or the whiteboard yet.</small>
-              )}
-            </div>
-            <div className={styles.row}>
-              <select
-                aria-label="Tie to a ticket"
-                value=""
-                disabled={!w.tasks.length}
-                onChange={(e) =>
-                  e.target.value &&
-                  change(
-                    (c) => tieFile(c, file.id, e.target.value),
-                    "Tied to the ticket. It is listed under the ticket's files."
-                  )
-                }
-              >
-                <option value="">
-                  {w.tasks.length ? "Tie to a ticket…" : "No tickets yet"}
-                </option>
-                {w.tasks
-                  .filter((t) => !tasks.includes(t.id))
-                  .map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.title}
-                    </option>
-                  ))}
-              </select>
-              <button onClick={() => onPlace(file.id)}>Place on whiteboard</button>
-            </div>
-            {!file.copyOf && (
-              <label className={styles.check}>
-                <input
-                  type="checkbox"
-                  checked={tie}
-                  onChange={(e) => setTie(e.target.checked)}
-                />
-                Tie the saved copy to the same tickets and whiteboard places
-              </label>
-            )}
-          </Section>
-          {kind === "image" && (
-            <Section title="Comments" count={annotation.pins?.length ?? 0}>
-              {(annotation.pins ?? []).map((pin, i) => (
-                <div className={styles.item} key={pin.id}>
-                  <span className={styles.pinNumber}>{i + 1}</span>
-                  <textarea
-                    aria-label={`Comment ${i + 1}`}
-                    placeholder="What about this spot?"
-                    value={pin.text}
-                    autoFocus={!pin.text}
-                    onChange={(e) =>
-                      edit({
-                        pins: (annotation.pins ?? []).map((p) =>
-                          p.id === pin.id ? { ...p, text: e.target.value } : p
-                        ),
-                      })
-                    }
+        {sideOpen && (
+          <aside className={styles.side}>
+            {kind === "video" && (
+              <Section title="Project clips">
+                {holder && <small className={styles.wrap}>{folderPath(w, holder.id)}</small>}
+                <label className={styles.importButton}>
+                  {importing ? "Importing…" : "Import clips…"}
+                  <input type="file" accept="video/*" multiple disabled={importing}
+                    onChange={async (e) => {
+                      const picked = [...(e.target.files ?? [])]
+                      e.target.value = ""
+                      if (!picked.length) return
+                      setImporting(true)
+                      try { await onImport(picked, { videoId: file.id }) }
+                      finally { setImporting(false) }
+                    }}
                   />
+                </label>
+                {clipFiles.map((clip) => (
+                  <ProjectClip key={clip.id} file={clip} ready={duration > 0}
+                    onAdd={(source) => edit({ sources: [...(annotation.sources ?? []), source] })} />
+                ))}
+              </Section>
+            )}
+            <Section title="Tied to">
+              <div className={styles.chips}>
+                {tasks.map((id) => {
+                  const task = w.tasks.find((t) => t.id === id)!
+                  const direct = file.taskIds?.includes(id)
+                  return (
+                    <span key={id} className={styles.chip}>
+                      <button
+                        onClick={() => onOpenTask(id)}
+                        title="Open this ticket"
+                      >
+                        {task.title}
+                      </button>
+                      {direct ? (
+                        <button
+                          aria-label={`Untie from ${task.title}`}
+                          title="Untie"
+                          onClick={() =>
+                            change((c) => tieFile(c, file.id, id, false))
+                          }
+                        >
+                          ×
+                        </button>
+                      ) : (
+                        <small title="Through the folder this file is in">
+                          folder
+                        </small>
+                      )}
+                    </span>
+                  )
+                })}
+                {places.objects.length > 0 && (
+                  <span className={styles.chip}>
+                    whiteboard × {places.objects.length}
+                  </span>
+                )}
+                {!tasks.length && !places.objects.length && (
+                  <small>Not tied to a ticket or the whiteboard yet.</small>
+                )}
+              </div>
+              <div className={styles.row}>
+                <select
+                  aria-label="Tie to a ticket"
+                  value=""
+                  disabled={!w.tasks.length}
+                  onChange={(e) =>
+                    e.target.value &&
+                    change(
+                      (c) => tieFile(c, file.id, e.target.value),
+                      "Tied to the ticket. It is listed under the ticket's files."
+                    )
+                  }
+                >
+                  <option value="">
+                    {w.tasks.length ? "Tie to a ticket…" : "No tickets yet"}
+                  </option>
+                  {w.tasks
+                    .filter((t) => !tasks.includes(t.id))
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.title}
+                      </option>
+                    ))}
+                </select>
+                <button onClick={() => onPlace(file.id)}>Place on whiteboard</button>
+              </div>
+              {!file.copyOf && (
+                <label className={styles.check}>
+                  <input
+                    type="checkbox"
+                    checked={tie}
+                    onChange={(e) => setTie(e.target.checked)}
+                  />
+                  Tie the saved copy to the same tickets and whiteboard places
+                </label>
+              )}
+            </Section>
+            {kind === "image" && (
+              <Section title="Comments" count={annotation.pins?.length ?? 0}>
+                {(annotation.pins ?? []).map((pin, i) => (
+                  <div className={styles.item} key={pin.id}>
+                    <span className={styles.pinNumber}>{i + 1}</span>
+                    <textarea
+                      aria-label={`Comment ${i + 1}`}
+                      placeholder="What about this spot?"
+                      value={pin.text}
+                      autoFocus={!pin.text}
+                      onChange={(e) =>
+                        edit({
+                          pins: (annotation.pins ?? []).map((p) =>
+                            p.id === pin.id ? { ...p, text: e.target.value } : p
+                          ),
+                        })
+                      }
+                    />
+                    <button
+                      className={styles.remove}
+                      aria-label={`Delete comment ${i + 1}`}
+                      title="Delete"
+                      onClick={() =>
+                        edit({
+                          pins: (annotation.pins ?? []).filter(
+                            (p) => p.id !== pin.id
+                          ),
+                        })
+                      }
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+                {!annotation.pins?.length && (
+                  <small>
+                    Pick the Comment tool and click the picture to pin one.
+                  </small>
+                )}
+              </Section>
+            )}
+            <Section title="Notes" count={notes.length}>
+              {notes.map((note, i) => (
+                <div className={styles.item} key={i}>
+                  <p>{note}</p>
                   <button
                     className={styles.remove}
-                    aria-label={`Delete comment ${i + 1}`}
+                    aria-label={`Delete note ${i + 1}`}
                     title="Delete"
                     onClick={() =>
-                      edit({
-                        pins: (annotation.pins ?? []).filter(
-                          (p) => p.id !== pin.id
-                        ),
-                      })
+                      edit({ notes: notes.filter((_, index) => index !== i) })
                     }
                   >
                     ×
                   </button>
                 </div>
               ))}
-              {!annotation.pins?.length && (
-                <small>
-                  Pick the Comment tool and click the picture to pin one.
-                </small>
-              )}
+              <form
+                className={styles.row}
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const field = e.currentTarget.elements.namedItem(
+                    "note"
+                  ) as HTMLInputElement
+                  const text = field.value.trim()
+                  if (!text) return
+                  edit({ notes: [...notes, text] })
+                  field.value = ""
+                }}
+              >
+                <input
+                  name="note"
+                  aria-label="Note about this file"
+                  placeholder="A note about the whole file…"
+                />
+                <button>Add</button>
+              </form>
             </Section>
-          )}
-          <Section title="Notes" count={notes.length}>
-            {notes.map((note, i) => (
-              <div className={styles.item} key={i}>
-                <p>{note}</p>
-                <button
-                  className={styles.remove}
-                  aria-label={`Delete note ${i + 1}`}
-                  title="Delete"
-                  onClick={() =>
-                    edit({ notes: notes.filter((_, index) => index !== i) })
-                  }
-                >
-                  ×
+            <Section title="Export">
+              <div className={styles.row}>
+                <button onClick={() => void downloadFile()}>
+                  {kind === "image" &&
+                  (annotation.shapes?.length || annotation.pins?.length)
+                    ? "Download PNG ↓"
+                    : "Download file ↓"}
                 </button>
               </div>
-            ))}
-            <form
-              className={styles.row}
-              onSubmit={(e) => {
-                e.preventDefault()
-                const field = e.currentTarget.elements.namedItem(
-                  "note"
-                ) as HTMLInputElement
-                const text = field.value.trim()
-                if (!text) return
-                edit({ notes: [...notes, text] })
-                field.value = ""
-              }}
-            >
-              <input
-                name="note"
-                aria-label="Note about this file"
-                placeholder="A note about the whole file…"
-              />
-              <button>Add</button>
-            </form>
-          </Section>
-          <Section title="Export">
-            <div className={styles.row}>
-              <button onClick={() => void downloadFile()}>
-                {kind === "image" &&
-                (annotation.shapes?.length || annotation.pins?.length)
-                  ? "Download PNG ↓"
-                  : "Download file ↓"}
-              </button>
-            </div>
-            {kind === "video" && (
-              <>
+              {kind === "video" && (
+                <>
+                  <div className={styles.row}>
+                    <button
+                      disabled={!duration}
+                      title="Every change as a spreadsheet: clips to keep, cuts, splits, text and comments"
+                      onClick={() =>
+                        download(`${base}.edits.csv`, editsCsv(exported), "text/csv")
+                      }
+                    >
+                      CSV ↓
+                    </button>
+                    <button
+                      disabled={!duration}
+                      title="CMX 3600 edit decision list: import it as a timeline in Premiere Pro, DaVinci Resolve and others"
+                      onClick={() => download(`${base}.edl`, editsEdl(exported))}
+                    >
+                      EDL ↓
+                    </button>
+                    <button
+                      disabled={!duration}
+                      title="The on-screen text as subtitles, timed against the edited clip"
+                      onClick={() => download(`${base}.srt`, editsSrt(exported))}
+                    >
+                      SRT ↓
+                    </button>
+                  </div>
+                  <label className={styles.inline}>
+                    Frame rate
+                    <select
+                      value={annotation.fps ?? 30}
+                      onChange={(e) => edit({ fps: Number(e.target.value) })}
+                    >
+                      {FRAME_RATES.map((rate) => (
+                        <option key={rate} value={rate}>
+                          {rate} fps
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <small>
+                    Nothing is re-encoded here. The EDL rebuilds the cuts as a
+                    timeline in your editor, the SRT brings the text in as
+                    captions, and the CSV lists everything. Set the frame rate to
+                    the video&apos;s so timecodes land on the right frames.
+                  </small>
+                </>
+              )}
+              {kind === "audio" && (
                 <div className={styles.row}>
                   <button
-                    disabled={!duration}
-                    title="Every change as a spreadsheet: clips to keep, cuts, splits, text and comments"
+                    disabled={!annotation.marks?.length}
                     onClick={() =>
-                      download(`${base}.edits.csv`, editsCsv(exported), "text/csv")
+                      download(
+                        `${base}.comments.csv`,
+                        marksCsv(file.name, annotation.marks ?? []),
+                        "text/csv"
+                      )
                     }
                   >
-                    CSV ↓
-                  </button>
-                  <button
-                    disabled={!duration}
-                    title="CMX 3600 edit decision list: import it as a timeline in Premiere Pro, DaVinci Resolve and others"
-                    onClick={() => download(`${base}.edl`, editsEdl(exported))}
-                  >
-                    EDL ↓
-                  </button>
-                  <button
-                    disabled={!duration}
-                    title="The on-screen text as subtitles, timed against the edited clip"
-                    onClick={() => download(`${base}.srt`, editsSrt(exported))}
-                  >
-                    SRT ↓
+                    Comments CSV ↓
                   </button>
                 </div>
-                <label className={styles.inline}>
-                  Frame rate
-                  <select
-                    value={annotation.fps ?? 30}
-                    onChange={(e) => edit({ fps: Number(e.target.value) })}
-                  >
-                    {FRAME_RATES.map((rate) => (
-                      <option key={rate} value={rate}>
-                        {rate} fps
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <small>
-                  Nothing is re-encoded here. The EDL rebuilds the cuts as a
-                  timeline in your editor, the SRT brings the text in as
-                  captions, and the CSV lists everything. Set the frame rate to
-                  the video&apos;s so timecodes land on the right frames.
-                </small>
-              </>
-            )}
-            {kind === "audio" && (
-              <div className={styles.row}>
-                <button
-                  disabled={!annotation.marks?.length}
-                  onClick={() =>
-                    download(
-                      `${base}.comments.csv`,
-                      marksCsv(file.name, annotation.marks ?? []),
-                      "text/csv"
-                    )
-                  }
-                >
-                  Comments CSV ↓
-                </button>
-              </div>
-            )}
-            {describeAnnotation(annotation) && (
-              <small>{describeAnnotation(annotation)}</small>
-            )}
-          </Section>
-        </aside>
+              )}
+              {describeAnnotation(annotation) && (
+                <small>{describeAnnotation(annotation)}</small>
+              )}
+            </Section>
+          </aside>
+        )}
       </div>
     </section>
   )
@@ -1004,13 +1016,13 @@ function ProjectClip({ file, ready, onAdd }: {
   const [duration, setDuration] = useState(file.duration)
   const url = useBlobUrl(file.duration ? undefined : file.blob)
   return (
-    <div className={styles.row}>
+    <div className={styles.clipRow}>
       {!file.duration && url && (
         <video hidden preload="metadata" src={url} onLoadedMetadata={(e) => {
           if (Number.isFinite(e.currentTarget.duration)) setDuration(e.currentTarget.duration)
         }} />
       )}
-      <span className={styles.grow}>{file.name}</span>
+      <span className={styles.clipName} title={file.name}>{file.name}</span>
       <button disabled={!ready || !duration}
         aria-label={`Add ${file.name} to timeline`}
         onClick={() => {

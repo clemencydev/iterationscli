@@ -169,12 +169,26 @@ export const WorkspaceCommands: Record<string, Command> = {
   ]),
   file: group("file", "Files in the explorer", [
     local("list", "List files"),
+    local("current", "Show the file or clip open in Annotate"),
     local("open", "Open a file in Annotate", [file]),
-    local("tie", "Tie a file to a ticket", [file, task]),
-    local("untie", "Untie a file from a ticket", [file, task]),
+    local("tie", "Tie a file (or current Annotate file) to a ticket", [file, task]),
+    local("untie", "Untie a file (or current Annotate file) from a ticket", [file, task]),
+    local("download", "Download a file (or current Annotate file)", [
+      file,
+      { name: "format", descriprion: "[file|csv|edl|srt]", values: ["file", "csv", "edl", "srt"] },
+    ]),
     local("move", "Move a file to a folder (/ is the top level)", [file, folder]),
     local("rename", "Rename a file", [file, text("new name")]),
     local("delete", "Delete a file", [file]),
+  ]),
+  clip: group("clip", "Current file or video clip open in Annotate", [
+    local("current", "Show the current file and its clips"),
+    local("tie", "Tie the current file to a ticket", [task]),
+    local("untie", "Untie the current file from a ticket", [task]),
+    local("download", "Download the current file or export (file|csv|edl|srt)", [
+      { name: "format", descriprion: "[file|csv|edl|srt]", values: ["file", "csv", "edl", "srt"] },
+    ]),
+    local("whiteboard", "Place the current file on the whiteboard"),
   ]),
   label: group("label", "Create, color and attach labels", [
     local("list", "List labels"),

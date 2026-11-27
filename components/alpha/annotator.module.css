@@ -185,6 +185,26 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+.clipRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.clipName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.clipRow button {
+  flex-shrink: 0;
+}
+.wrap {
+  overflow-wrap: anywhere;
+}
 .row > :is(input, select) {
   flex: 1 1 150px;
   min-width: 0;

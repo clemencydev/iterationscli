@@ -118,8 +118,8 @@ import {
   ticketFiles,
   usedBlobs,
 } from "@/lib/files"
-import { keepStorage, mediaSize, pruneBlobs, putBlob } from "@/lib/file-store"
-import type { Annotation } from "@/lib/annotations"
+import { download, getBlob, keepStorage, mediaSize, pruneBlobs, putBlob } from "@/lib/file-store"
+import { editsCsv, editsEdl, editsSrt, type Annotation } from "@/lib/annotations"
 import { DEFAULT_SCHEME, SCHEMES } from "@/lib/themes"
 import { useSiteScheme } from "@/lib/theme-client"
 import Annotator from "./Annotator"
@@ -743,6 +743,44 @@ export default function Workspace() {
     )
     return imported ? ids : []
   }
+  async function downloadWorkspaceFile(
+    fileId: string,
+    format: "file" | "csv" | "edl" | "srt" = "file"
+  ) {
+    const target = (live.current.files ?? []).find((f) => f.id === fileId)
+    if (!target) return
+    const ann = drafts[target.id] ?? target.annotation ?? {}
+    const base = target.name.replace(/\.[^.]+$/, "")
+    try {
+      if (format === "csv" || format === "edl" || format === "srt") {
+        const original = target.copyOf
+          ? (live.current.files ?? []).find((f) => f.id === target.copyOf)
+          : undefined
+        const duration = target.duration ?? ann.duration ?? 0
+        if (!duration && !ann.sources?.length) {
+          return setNotice("Open the video in Annotate first so its duration is known.")
+        }
+        const exported = {
+          name: original?.name ?? target.name,
+          sources: ann.sources,
+          clipOrder: ann.clipOrder,
+          duration,
+          edits: ann.edits ?? [],
+          marks: ann.marks ?? [],
+          fps: ann.fps ?? 30,
+        }
+        if (format === "csv") download(`${base}.edits.csv`, editsCsv(exported), "text/csv")
+        else if (format === "edl") download(`${base}.edl`, editsEdl(exported))
+        else download(`${base}.srt`, editsSrt(exported))
+        return
+      }
+      const blob = await getBlob(target.blob)
+      if (!blob) return setNotice("This file's contents are not on this device.")
+      download(target.name, blob)
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not download.")
+    }
+  }
   /** Puts a file on the whiteboard, sized to the picture when it is one. */
   const placeOnWhiteboard = (fileId: string) =>
     change((current) => {
@@ -1003,11 +1041,19 @@ export default function Workspace() {
             : `Nothing to ${which}.`
         )
       }
-      const result = execute(w, input, boardCenter(), { scheme })
+      const result = execute(w, input, boardCenter(), {
+        scheme,
+        activeFile: annotating,
+        drafts,
+      })
       if (result.workspace !== w) commit(result.workspace)
       if (result.scheme) chooseScheme(result.scheme)
       if (result.explorer) setExplorerOpen(true)
       if (result.file) annotate(result.file)
+      if (result.placeFile) placeOnWhiteboard(result.placeFile)
+      if (result.download) {
+        void downloadWorkspaceFile(result.download.fileId, result.download.format)
+      }
       if (result.latex && "open" in result.latex) openLatex(result.latex.open)
       if (result.latex && "create" in result.latex) {
         const { name, template } = result.latex.create

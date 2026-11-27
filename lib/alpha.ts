@@ -26,11 +26,15 @@ import {
   deleteFile,
   deleteFolder,
   dropTaskRefs,
+  fileKind,
+  filePlaces,
   filesText,
+  fileTasks,
   findFile,
   findFolder,
   folderName,
   folderPath,
+  formatBytes,
   normalizeFiles,
   tieFile,
   updateFile,
@@ -38,6 +42,12 @@ import {
   type FileEntry,
   type Folder,
 } from "./files.ts"
+import {
+  clock,
+  keptSegments,
+  videoSources,
+  type Annotation,
+} from "./annotations.ts"
 import { TEMPLATES } from "./latex.ts"
 import {
   fileProject,
@@ -954,10 +964,12 @@ FILES
   folder list|new|color|rename        folder new "Name" [#hex] ["Parent folder"]
          ticket|delete                folder color "Name" #hex|reset
                                       folder ticket "Name" <task-id>|none
-  file open <file-id>                 Open a file in Annotate
-  file tie|untie <file-id> <task-id>  Tie a file to a ticket
+  file open|current [file-id]        Open a file in Annotate, or show the active one
+  file tie|untie [file-id] <task-id> Tie/untie a file (or current file) to a ticket
+  file download [file-id] [format]    Download a file (or csv|edl|srt for video)
   file move <file-id> "Folder"|/      Move it to a folder (/ is the top level)
   file rename|delete <file-id>        file rename <file-id> "New name"
+  clip [current|tie|untie|download|whiteboard]  Act on the file open in Annotate
 VIEWS
 LATEX
   tex templates                       The templates a document can start from
@@ -1079,6 +1091,10 @@ export type CommandResult = {
   scheme?: string
   /** File to open in Annotate. */
   file?: string
+  /** Download a file (or its video export) from the terminal. */
+  download?: { fileId: string; format: "file" | "csv" | "edl" | "srt" }
+  /** Place a file on the whiteboard without switching views. */
+  placeFile?: string
   /** LaTeX: a document to make from a template, or one to open. */
   latex?:
     | { create: { name: string; template: string } }
@@ -1088,6 +1104,10 @@ export type CommandResult = {
 export type CommandContext = {
   /** The site theme in use here, for `theme list`. */
   scheme?: string
+  /** File currently open in Annotate, if any. */
+  activeFile?: string | null
+  /** Unsaved annotations by file id, for current clip inspection. */
+  drafts?: Record<string, Annotation>
 }
 
 const shortId = (id: string) => id.slice(0, 8)
@@ -1299,7 +1319,11 @@ export function execute(
         'Use wb add sticky|kanban|arrow|document|text "Optional text", wb add link <task-id> or wb add file <file-id>.'
       )
     if (aliases[args[0]] === "file") {
-      const file = args[1] ? findFile(w, args[1]) : undefined
+      const file = args[1]
+        ? findFile(w, args[1])
+        : context.activeFile
+          ? (w.files ?? []).find((f) => f.id === context.activeFile)
+          : undefined
       const added = addWhiteboardObject(w, "file", "", center)
       return {
         ...result(
@@ -1670,9 +1694,123 @@ export function execute(
     }
     throw new Error("Use tex templates|new|list|open.")
   }
+  const currentFile = () => {
+    const active = context.activeFile
+      ? (w.files ?? []).find((f) => f.id === context.activeFile)
+      : undefined
+    if (!active)
+      throw new Error("No file is open in Annotate. Open one first or pass a <file-id>.")
+    return active
+  }
+  const describeFile = (f: FileEntry) => {
+    const kind = fileKind(f.mime, f.name)
+    const ann = context.drafts?.[f.id] ?? f.annotation
+    const folder = folderPath(w, f.folder)
+    const tasks = fileTasks(w, f)
+      .map((id) => w.tasks.find((t) => t.id === id))
+      .filter((t): t is Task => !!t)
+    const places = filePlaces(w, f).objects.length
+    const lines = [
+      `${shortId(f.id)}  ${f.name}  (${kind}, ${formatBytes(f.size)})`,
+      `  Folder:     ${folder || "/"}`,
+      `  Tickets:    ${tasks.length ? tasks.map((t) => `${shortId(t.id)} ${t.title}`).join(", ") : "none"}`,
+      `  Whiteboard: ${places ? `${places} node${places === 1 ? "" : "s"}` : "not placed"}`,
+    ]
+    if (kind === "video") {
+      const primaryDuration = f.duration ?? ann?.duration ?? 0
+      const sources = videoSources(
+        { name: f.name, blob: f.blob, duration: primaryDuration },
+        ann?.sources
+      )
+      const total = sources[sources.length - 1].end
+      const segments =
+        total > 0
+          ? keptSegments(
+              ann?.edits ?? [],
+              total,
+              ann?.clipOrder,
+              sources.slice(1).map((s) => s.start)
+            )
+          : []
+      if (segments.length) {
+        lines.push(`  Clips (${segments.length}):`)
+        segments.forEach((s, i) => {
+          const src = sources.find((part) => s.start < part.end) ?? sources[0]
+          lines.push(
+            `    ${i + 1}. ${src.name}  ${clock(s.start - src.start)}–${clock(s.end - src.start)}`
+          )
+        })
+      }
+    }
+    return lines.join("\n")
+  }
+  const downloadFormat = (word: string | undefined, target: FileEntry) => {
+    const format = (word ?? "file").toLowerCase()
+    if (format !== "file" && format !== "csv" && format !== "edl" && format !== "srt")
+      throw new Error("Use download format file, csv, edl, or srt.")
+    if (format !== "file" && fileKind(target.mime, target.name) !== "video")
+      throw new Error(`${format.toUpperCase()} export is only available for video files.`)
+    return format as "file" | "csv" | "edl" | "srt"
+  }
+
+  if (verb === "clip") {
+    const action = (sub ?? "current").toLowerCase()
+    const target = currentFile()
+    if (action === "current" || action === "info" || action === "show")
+      return result(w, describeFile(target))
+    if (action === "tie" || action === "untie") {
+      const task = resolve(w.tasks, args[0])
+      return result(
+        tieFile(w, target.id, task.id, action === "tie"),
+        action === "tie"
+          ? `"${target.name}" is tied to "${task.title}".`
+          : `"${target.name}" is no longer tied to "${task.title}".`
+      )
+    }
+    if (action === "download") {
+      const format = downloadFormat(args[0], target)
+      return {
+        ...result(w, `Downloading "${target.name}"${format === "file" ? "" : ` (${format.toUpperCase()})`}…`),
+        download: { fileId: target.id, format },
+      }
+    }
+    if (action === "whiteboard" || action === "place" || action === "wb")
+      return {
+        ...result(w, `Placed "${target.name}" on the whiteboard.`),
+        placeFile: target.id,
+      }
+    throw new Error("Use clip [current|tie <task-id>|untie <task-id>|download [file|csv|edl|srt]|whiteboard].")
+  }
   if (verb === "file") {
+    if (sub === "current") return result(w, describeFile(currentFile()))
+    if (sub === "download") {
+      const isFormat = (word: string | undefined) =>
+        !!word && /^(file|csv|edl|srt)$/i.test(word)
+      const target =
+        args.length === 0 || (args.length === 1 && isFormat(args[0]) && context.activeFile)
+          ? currentFile()
+          : findFile(w, args[0])
+      const format = downloadFormat(
+        args.length === 1 && isFormat(args[0]) && context.activeFile ? args[0] : args[1],
+        target
+      )
+      return {
+        ...result(w, `Downloading "${target.name}"${format === "file" ? "" : ` (${format.toUpperCase()})`}…`),
+        download: { fileId: target.id, format },
+      }
+    }
     if (!["open", "tie", "untie", "move", "rename", "delete"].includes(sub))
-      throw new Error("Use file open|tie|untie|move|rename|delete <file-id>.")
+      throw new Error("Use file list|current|open|tie|untie|download|move|rename|delete.")
+    if ((sub === "tie" || sub === "untie") && args.length === 1 && context.activeFile) {
+      const file = currentFile()
+      const task = resolve(w.tasks, args[0])
+      return result(
+        tieFile(w, file.id, task.id, sub === "tie"),
+        sub === "tie"
+          ? `"${file.name}" is tied to "${task.title}".`
+          : `"${file.name}" is no longer tied to "${task.title}".`
+      )
+    }
     const file = findFile(w, args[0])
     if (sub === "open")
       return {

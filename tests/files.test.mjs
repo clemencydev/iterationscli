@@ -291,3 +291,47 @@ test("the terminal opens the explorer and a saved video shares its original clip
   assert.equal(ensureVideoFolder(copy.workspace, copy.id).id, holder.id)
   assert.ok(usedBlobs(copy.workspace).has("intro"))
 })
+
+test("clip and file commands act on the active file in Annotate", () => {
+  let { w } = sample()
+  const task = w.tasks[0]
+  const teaser = w.files.find((f) => f.name === "teaser.mp4")
+  w = updateFile(w, teaser.id, {
+    duration: 10,
+    annotation: {
+      duration: 10,
+      edits: [{ id: "s1", kind: "split", at: 4 }],
+      clipOrder: [{ start: 4, end: 10 }, { start: 0, end: 4 }],
+    },
+  })
+  const ctx = { activeFile: teaser.id }
+  const info = execute(w, "clip", undefined, ctx)
+  assert.match(info.output, /teaser\.mp4/)
+  assert.match(info.output, /Clips \(2\)/)
+  assert.match(info.output, /1\. teaser\.mp4\s+0:04\.0–0:10\.0/)
+  assert.match(info.output, /2\. teaser\.mp4\s+0:00\.0–0:04\.0/)
+  assert.equal(execute(w, "file current", undefined, ctx).output, info.output)
+
+  const tied = execute(w, `clip tie ${task.id.slice(0, 8)}`, undefined, ctx)
+  assert.deepEqual(ticketFiles(tied.workspace, task.id).map((f) => f.id), [teaser.id])
+
+  const untied = execute(tied.workspace, `file untie ${task.id.slice(0, 8)}`, undefined, ctx)
+  assert.deepEqual(ticketFiles(untied.workspace, task.id), [])
+
+  const dl = execute(w, "clip download csv", undefined, ctx)
+  assert.deepEqual(dl.download, { fileId: teaser.id, format: "csv" })
+  assert.deepEqual(execute(w, "file download", undefined, ctx).download, {
+    fileId: teaser.id,
+    format: "file",
+  })
+
+  const placed = execute(w, "clip whiteboard", undefined, ctx)
+  assert.equal(placed.placeFile, teaser.id)
+  assert.equal(placed.view, undefined)
+
+  const wbAdded = execute(w, "wb add file", undefined, ctx)
+  assert.equal(wbAdded.view, "whiteboard")
+  assert.equal(wbAdded.workspace.objects.at(-1).fileId, teaser.id)
+
+  assert.throws(() => execute(w, "clip"), /No file is open in Annotate/)
+})
