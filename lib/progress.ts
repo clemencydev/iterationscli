@@ -326,3 +326,52 @@ export function progressText(w: Workspace) {
   })
   return [...lines, ...(nodes.length ? ["", "NODES", ...nodes] : [])].join("\n")
 }
+
+/** Something that just reached 100%: a ticket, a column, a node or the board. */
+export type Completion = {
+  kind: "task" | "column" | "node" | "board"
+  id: string
+  name: string
+}
+
+/**
+ * What a change finished: tickets that were checked off (or whose checklist
+ * was completed) and the columns, nodes and whole board that reached 100% as
+ * a result. Only work moving forward counts, so deleting or renaming things
+ * never celebrates on its own.
+ */
+export function completions(
+  before: Pick<Workspace, "tasks" | "columns" | "nodes">,
+  after: Pick<Workspace, "tasks" | "columns" | "nodes">
+): Completion[] {
+  const was = new Map(before.tasks.map((t) => [t.id, taskProgress(t)]))
+  const finished = after.tasks.filter(
+    (t) => taskProgress(t) === 1 && (was.get(t.id) ?? 0) < 1
+  )
+  const advanced = after.tasks.some(
+    (t) => taskProgress(t) > (was.get(t.id) ?? 0)
+  )
+  if (!advanced) return []
+  // Every ticket at 100%, not a share that merely rounds up to it.
+  const full = (p: Progress) =>
+    p.total > 0 && p.tasks.every((t) => t.progress === 1)
+  const out: Completion[] = finished.map((t) => ({
+    kind: "task",
+    id: t.id,
+    name: t.title,
+  }))
+  for (const column of after.columns) {
+    if (!before.columns.includes(column)) continue
+    if (full(columnProgress(after, column)) && !full(columnProgress(before, column)))
+      out.push({ kind: "column", id: column, name: column })
+  }
+  for (const node of after.nodes ?? []) {
+    const old = (before.nodes ?? []).find((n) => n.id === node.id)
+    if (!old) continue
+    if (full(nodeProgress(after, node)) && !full(nodeProgress(before, old)))
+      out.push({ kind: "node", id: node.id, name: node.name })
+  }
+  if (full(progressOf(after.tasks)) && !full(progressOf(before.tasks)))
+    out.push({ kind: "board", id: "board", name: "Every ticket" })
+  return out
+}

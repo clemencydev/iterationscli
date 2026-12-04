@@ -28,6 +28,7 @@ import {
   linkItems,
   linkSymbol,
   HELP,
+  confettiOn,
   initialWorkspace,
   isHexColor,
   isWorkspace,
@@ -100,10 +101,12 @@ import {
   nodeProgress,
   removeChecklistItem,
   setColumnColor,
+  completions,
   taskProgress,
   updateChecklistItem,
   updateNode,
 } from "@/lib/progress"
+import { confetti } from "@/lib/confetti"
 import {
   addFile,
   ensureTicketFolder,
@@ -506,8 +509,20 @@ export default function Workspace() {
     lastChange.current = now
     future.current = []
     const stamped = stamp(next)
+    celebrate(live.current, stamped)
     live.current = stamped
     setW(stamped)
+  }
+  /**
+   * Confetti for whatever an edit finished: a ticket checked off, or a
+   * column, node or the whole board reaching 100%.
+   */
+  const celebrate = (before: WorkspaceData, after: WorkspaceData) => {
+    if (!confettiOn(after)) return
+    const finished = completions(before, after)
+    if (!finished.length) return
+    const big = finished.filter((c) => c.kind !== "task").length
+    confetti({ size: 1 + big, accent: after.accent })
   }
   /** Steps back (undo) or forward (redo). Returns false at either end. */
   const travel = (direction: "undo" | "redo") => {
@@ -1048,6 +1063,8 @@ export default function Workspace() {
       })
       if (result.workspace !== w) commit(result.workspace)
       if (result.scheme) chooseScheme(result.scheme)
+      if (result.celebrate)
+        confetti({ size: 2, accent: result.workspace.accent, force: true })
       if (result.explorer) setExplorerOpen(true)
       if (result.file) annotate(result.file)
       if (result.placeFile) placeOnWhiteboard(result.placeFile)
@@ -2710,6 +2727,16 @@ export default function Workspace() {
                 }
               />
               Subtle retro scanlines
+            </label>
+            <label className={styles.check}>
+              <input
+                type="checkbox"
+                checked={confettiOn(w)}
+                onChange={(e) =>
+                  change((w) => ({ ...w, confetti: e.target.checked }))
+                }
+              />
+              Confetti when a ticket or anything reaches 100%
             </label>
           </div>
         </div>

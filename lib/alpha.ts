@@ -671,6 +671,11 @@ export type Workspace = Snapshot & {
   accent: string
   theme: string
   scanlines: boolean
+  /**
+   * Confetti when a ticket is checked off or anything reaches 100%. On unless
+   * turned off, so workspaces saved before it existed get it too.
+   */
+  confetti?: boolean
   /** Saved pen colors for the whiteboard. */
   palette?: string[]
   penWidth?: number
@@ -688,6 +693,9 @@ export type Workspace = Snapshot & {
   files?: FileEntry[]
 }
 export const uid = () => crypto.randomUUID()
+/** Whether completions throw confetti: on unless turned off. */
+export const confettiOn = (w: Pick<Workspace, "confetti">) =>
+  w.confetti !== false
 export function initialWorkspace(): Workspace {
   return {
     schema: 1,
@@ -998,6 +1006,7 @@ SHELL
   theme <name>                        campbell, campbell-powershell, solarized-dark,
                                       one-half-dark, tango-dark, ubuntu … · default
   theme phosphor|amber|violet         Accent color only
+  confetti [on|off|toggle|test]       Confetti when a ticket or anything reaches 100%
   shell auto|powershell|bash|zsh      Change how this terminal looks
   history · pwd · whoami · clear (cls) · exit · help
 KEYS
@@ -1091,6 +1100,8 @@ export type CommandResult = {
   scheme?: string
   /** File to open in Annotate. */
   file?: string
+  /** Throw confetti now (`confetti test`). */
+  celebrate?: boolean
   /** Download a file (or its video export) from the terminal. */
   download?: { fileId: string; format: "file" | "csv" | "edl" | "srt" }
   /** Place a file on the whiteboard without switching views. */
@@ -1482,6 +1493,27 @@ export function execute(
     if (!scheme)
       throw new Error("Unknown theme. `theme list` shows them all.")
     return { ...result(w, `Theme: ${scheme.name}.`), scheme: scheme.id }
+  }
+  if (verb === "confetti" || verb === "celebrate") {
+    const on = confettiOn(w)
+    const choice = verb === "celebrate" ? "test" : (sub?.toLowerCase() ?? "")
+    if (!choice || choice === "status")
+      return result(
+        w,
+        `Confetti is ${on ? "on" : "off"}. Use confetti on|off|toggle, or confetti test.`
+      )
+    if (choice === "test" || choice === "now")
+      return {
+        ...result(w, on ? "🎉" : "🎉 (confetti is off; this was a test.)"),
+        celebrate: true,
+      }
+    const next =
+      choice === "on" ? true : choice === "off" ? false : choice === "toggle" ? !on : null
+    if (next === null) throw new Error("Use confetti on|off|toggle|test.")
+    return result(
+      next === on ? w : { ...w, confetti: next },
+      `Confetti ${next ? "on" : "off"}.`
+    )
   }
   if (verb === "progress") return result(w, progressText(w))
   if (verb === "check") {

@@ -265,6 +265,9 @@ export const WorkspaceCommands: Record<string, Command> = {
   theme: local("theme", "Switch the site theme (a terminal color scheme)", [
     { name: "theme", descriprion: "<theme>", values: THEME_NAMES },
   ]),
+  confetti: local("confetti", "Confetti when a ticket or anything reaches 100%", [
+    { name: "setting", descriprion: "[on|off|toggle|test]", values: ["on", "off", "toggle", "test"] },
+  ]),
   checkpoint: local("checkpoint", "Save a named restore point", [text("description")]),
   revert: local("revert", "Restore a checkpoint (asks Y/N)", [
     { name: "checkpoint-id", descriprion: "<checkpoint-id>", source: "checkpoint" },
