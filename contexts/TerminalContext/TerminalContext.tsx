@@ -3,7 +3,11 @@
 import { createContext, useCallback, useEffect, useState } from "react"
 import type { TerminalContextValue } from "@/types/terminal"
 import UserSettings from "@/components/auth/UserSettings"
-import EntryTerminal from "@/components/EntryTerminal"
+import dynamic from "next/dynamic"
+import { usePathname, useRouter } from "next/navigation"
+
+// The terminal detects the device shell using browser APIs at mount.
+const EntryTerminal = dynamic(() => import("@/components/EntryTerminal"), { ssr: false })
 
 export const TerminalContext = createContext<TerminalContextValue>({
   history: "",
@@ -16,6 +20,8 @@ export default function TerminalContextProvider({
 }: {
   children: React.ReactNode
 }) {
+  const signIn = usePathname() === "/auth/sign-in"
+  const router = useRouter()
   const [terminalState, setTerminalState] = useState<TerminalContextValue>({
     active: false,
     history: "",
@@ -23,8 +29,12 @@ export default function TerminalContextProvider({
   })
   const [history, setHistory] = useState<string[]>([])
   const changeTerminalActive = useCallback((active?: boolean) => {
+    if (signIn) {
+      if (!active) router.replace("/")
+      return
+    }
     setTerminalState((prev) => ({ ...prev, active: active ?? !prev.active }))
-  }, [])
+  }, [router, signIn])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -48,12 +58,15 @@ export default function TerminalContextProvider({
     <TerminalContext.Provider
       value={{
         ...terminalState,
+        active: signIn || terminalState.active,
         history: history.join("\n"),
         changeTerminalActive,
       }}
     >
-      {terminalState.active && (
+      {((signIn && !terminalState.showUserSettings) || terminalState.active) && (
         <EntryTerminal
+          key={signIn ? "login" : "menu"}
+          startAtLogin={signIn}
           close={() => changeTerminalActive(false)}
           openSettings={() =>
             setTerminalState((prev) => ({

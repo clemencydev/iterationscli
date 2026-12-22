@@ -61,11 +61,13 @@ Esc on an empty line, or Ctrl+Y, closes this terminal.`
 export default function EntryTerminal({
   close,
   openSettings,
+  startAtLogin = false,
   history,
   remember,
 }: {
   close: () => void
   openSettings: () => void
+  startAtLogin?: boolean
   history: string[]
   remember: (command: string) => void
 }) {
@@ -86,15 +88,17 @@ export default function EntryTerminal({
   const name = user?.username?.trim().toLowerCase().replace(/\s+/g, "-") || "guest"
   const prompt = entryPrompt(flavor, name)
   const [input, setInput] = useState("")
+  const showLogin = startAtLogin && !user
   const [output, setOutput] = useState<LogEntry[]>(() => [
     {
       kind: "banner",
       text: entryBanner(flavor, VERSION, user?.username ?? null),
     },
+    ...(showLogin ? [{ kind: "command" as const, prompt, text: "login" }] : []),
   ])
   const [selected, setSelected] = useState(0)
-  const [menu, setMenu] = useState(true)
-  const [mode, setMode] = useState<"login" | "register" | null>(null)
+  const [menu, setMenu] = useState(!showLogin)
+  const [mode, setMode] = useState<"login" | "register" | null>(showLogin ? "login" : null)
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
   const [confirmation, setConfirmation] = useState("")
@@ -217,7 +221,7 @@ export default function EntryTerminal({
       return
     }
     if (command === "workspace") {
-      close()
+      if (!startAtLogin) close()
       router.push("/alpha")
       return
     }
@@ -228,7 +232,7 @@ export default function EntryTerminal({
       return
     }
     if (command === "dashboard") {
-      close()
+      if (!startAtLogin) close()
       router.push("/dashboard")
       return
     }
@@ -294,6 +298,10 @@ export default function EntryTerminal({
       setConfirmation("")
       setUsername("")
       await checkSession?.()
+      if (startAtLogin && !controller.signal.aborted) {
+        router.replace("/dashboard")
+        return
+      }
       write(
         mode === "register"
           ? "Account created. Choose dashboard for your account board or workspace for the local alpha."
@@ -336,7 +344,8 @@ export default function EntryTerminal({
         showCloseButton={false}
         onOpenAutoFocus={(e) => {
           e.preventDefault()
-          promptField.current?.focus()
+          if (mode) usernameField.current?.focus()
+          else promptField.current?.focus()
         }}
         onEscapeKeyDown={(e) => {
           // Esc backs out one step at a time: the sign-in prompts, then the
