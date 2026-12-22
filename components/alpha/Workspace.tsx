@@ -67,13 +67,14 @@ import { useWorkspaceSync, type SyncStatus } from "@/hooks/use-workspace-sync"
 import type { Sources } from "@/lib/completion"
 import styles from "./workspace.module.css"
 import { useTheme } from "next-themes"
+import dynamic from "next/dynamic"
 import Link from "next/link"
 import Whiteboard from "./Whiteboard"
 import { applySelection } from "@/lib/whiteboard-selection"
 import Menu from "./Menu"
 import TrendChart from "./TrendChart"
 import ShellTerminal, { type LogEntry } from "./ShellTerminal"
-import { Divider, PaneChooser, PaneTree, VIEW_DRAG } from "./Panes"
+import { Divider, PaneChooser, PaneTree, STACKED, VIEW_DRAG } from "./Panes"
 import {
   closePane,
   findBlank,
@@ -123,7 +124,28 @@ import {
   usedBlobs,
 } from "@/lib/files"
 import { download, getBlob, keepStorage, mediaSize, pruneBlobs, putBlob } from "@/lib/file-store"
-import { editsCsv, editsEdl, editsSrt, type Annotation } from "@/lib/annotations"
+import {
+  clock,
+  editsCsv,
+  editsEdl,
+  editsSrt,
+  videoSources,
+  type Annotation,
+} from "@/lib/annotations"
+import { assetType } from "@/lib/assets"
+import {
+  featureStatus,
+  linkFeatureTask,
+  STATE_NAMES,
+  taskFeatures,
+} from "@/lib/features"
+import { addScene, addSceneObject } from "@/lib/scene"
+import { writePlayhead } from "@/lib/video-playhead"
+import { useLinkedFolders } from "@/hooks/use-linked-folders"
+import AssetView from "./AssetView"
+import BalanceView from "./BalanceView"
+import FeatureMap from "./FeatureMap"
+import { PLAY } from "./game-parts"
 import { DEFAULT_SCHEME, SCHEMES } from "@/lib/themes"
 import { useSiteScheme } from "@/lib/theme-client"
 import Annotator from "./Annotator"
@@ -146,6 +168,12 @@ import {
   type ShellFlavor,
 } from "@/lib/shell"
 
+// Brings three.js, so only when a scene is looked at.
+const SceneView = dynamic(() => import("./SceneView"), {
+  ssr: false,
+  loading: () => <p className={styles.loading}>Opening the scene builder…</p>,
+})
+
 const STORAGE = "iterationscli.alpha.v1"
 const actions = {
   terminal:"Clear terminal", board:"Focus new task", ticket:"Focus ticket title",
@@ -156,6 +184,10 @@ const names: Record<View, string> = {
   terminal: "Terminal",
   board: "Task board",
   whiteboard: "Whiteboard",
+  features: "Feature map",
+  scene: "Scene builder",
+  assets: "Assets",
+  balance: "Balance",
   files: "Files",
   annotate: "Annotate",
   latex: "LaTeX",
@@ -168,6 +200,10 @@ const icons: Record<View, string> = {
   terminal: ">_",
   board: "▤",
   whiteboard: "✳",
+  features: "◆",
+  scene: "▣",
+  assets: "◈",
+  balance: "∿",
   files: "❏",
   annotate: "✎",
   latex: "∑",
@@ -176,6 +212,25 @@ const icons: Record<View, string> = {
   history: "↶",
   settings: "◐",
 }
+/** The sidebar: making the game first, then everything around it. */
+const GROUPS: { name: string; views: View[] }[] = [
+  { name: "GAME", views: ["features", "scene", "assets", "balance"] },
+  {
+    name: "WORKSPACE",
+    views: ["terminal", "board", "whiteboard", "files", "annotate"],
+  },
+  { name: "MORE", views: ["stats", "inbox", "history", "latex", "settings"] },
+]
+/** Views that fill their pane and do their own scrolling. */
+const FILLING = new Set<View>([
+  "features",
+  "scene",
+  "assets",
+  "balance",
+  "files",
+  "annotate",
+  "latex",
+])
 const syncText: Record<SyncStatus, string> = {
   checking: "Autosave enabled · checking account sync…",
   local: "Autosave enabled · local workspace",
@@ -220,6 +275,12 @@ export default function Workspace() {
   const [explorerOpen, setExplorerOpen] = useState(false)
   const [filePlace, setFilePlace] = useState<Place>({ type: "all" })
   const [renamingNode, setRenamingNode] = useState<string | null>(null)
+  /** What each game view has open: a feature, scene, file or table. */
+  const [showing, setShowing] = useState<Partial<Record<View, string | null>>>(
+    {}
+  )
+  const choose = (view: View) => (id: string | null) =>
+    setShowing((prev) => ({ ...prev, [view]: id }))
   /** The LaTeX document open in the editor, and the file of it being shown. */
   const [latexOpen, setLatexOpen] = useState<LatexOpen>(null)
   const [storageError, setStorageError] = useState("")
@@ -243,6 +304,8 @@ export default function Workspace() {
   const [boardCursor, setBoardCursor] = useState<string | null>(null)
   /** Pane to move keyboard focus into once it has rendered. */
   const pendingFocus = useRef<string | null>(null)
+  /** The pane commands open views in, and the view they last put there. */
+  const besideTerminal = useRef<{ id: string; view: View } | null>(null)
   const panes = leaves(layout)
   const focused = findLeaf(layout, focus) ?? panes[0]
   /** The view the keyboard is in; an empty pane counts as its neighbour. */
@@ -613,6 +676,26 @@ export default function Workspace() {
     addTab(next)
     if (!keepFocus) focusPane(placed.id)
   }
+  /**
+   * Puts a view on screen for a command, with the keyboard left at the prompt.
+   * The terminal has one pane for this: the next view takes the last one's
+   * place, or a few commands would squeeze the terminal to nothing. A pane
+   * that has been given something else since is left alone.
+   */
+  const showBeside = (next: View) => {
+    if (findView(layout, next)) return
+    const last = besideTerminal.current
+    const reuse = !!last && findLeaf(layout, last.id)?.view === last.view
+    const placed = placeView(
+      layout,
+      next,
+      reuse ? last.id : focused.id,
+      reuse ? "center" : "right"
+    )
+    besideTerminal.current = { id: placed.id, view: next }
+    setLayout(placed.layout)
+    addTab(next)
+  }
   const closePaneById = (id: string) => {
     if (panes.length < 2) return false
     const index = panes.findIndex((pane) => pane.id === id)
@@ -683,6 +766,13 @@ export default function Workspace() {
     live.current = stamped
     setW(stamped)
   }
+  const links = useLinkedFolders(w, ready, { change, amend, notify: setNotice })
+  /** Opens a view at one of its things: a feature, scene, file or table. */
+  const show = (next: View, id: string) => {
+    choose(next)(id)
+    setSelected(null)
+    open(next)
+  }
   /** Opens a document, or one file of it, in the LaTeX editor. */
   const openLatex = (target: LatexOpen) => {
     setLatexOpen(target)
@@ -692,11 +782,14 @@ export default function Workspace() {
     }
   }
   /**
-   * Opens a file where it is worked on: LaTeX and other text TeX reads in the
-   * LaTeX editor, everything else in Annotate. Null goes back to choosing.
+   * Opens a file where it is worked on: models in Assets, LaTeX and other text
+   * TeX reads in the LaTeX editor, everything else in Annotate. Null goes back
+   * to choosing.
    */
   const annotate = (id: string | null) => {
     const file = id ? (live.current.files ?? []).find((f) => f.id === id) : null
+    if (file && fileKind(file.mime, file.name) === "model")
+      return show("assets", file.id)
     if (file && isTexSource(file.name))
       return openLatex({
         folder: fileProject(live.current, file.id),
@@ -707,6 +800,56 @@ export default function Workspace() {
       setSelected(null)
       open("annotate")
     }
+  }
+  /** Opens a file as what it is to the game, or as any other file. */
+  const openAsset = (id: string) => {
+    const file = (live.current.files ?? []).find((f) => f.id === id)
+    if (file && assetType(live.current, file)) show("assets", id)
+    else annotate(id)
+  }
+  /** Opens a recording at the moment a ticket was made of. */
+  const openMoment = ({ fileId, at }: { fileId: string; at: number }) => {
+    const file = (live.current.files ?? []).find((f) => f.id === fileId)
+    if (!file) return setNotice("That recording is not in Files any more.")
+    const { sources, duration } = drafts[fileId] ?? file.annotation ?? {}
+    const parts = videoSources(
+      {
+        name: file.name,
+        blob: file.blob,
+        duration: file.duration ?? duration ?? 0,
+      },
+      sources
+    )
+    const part = Math.max(0, parts.findLastIndex((p) => at >= p.start))
+    writePlayhead(
+      fileId,
+      {
+        source: part,
+        blob: parts[part].blob,
+        seconds: at - parts[part].start,
+        ended: false,
+      },
+      Symbol("moment")
+    )
+    annotate(fileId)
+  }
+  /** Puts a model or picture into the scene being built, or into a first one. */
+  const addToScene = (fileId: string) => {
+    let id = ""
+    const done = change((current) => {
+      const file = (current.files ?? []).find((f) => f.id === fileId)
+      if (!file) throw new Error("File not found.")
+      const scenes = current.scenes ?? []
+      let next = current
+      id = (scenes.find((s) => s.id === showing.scene) ?? scenes[0])?.id ?? ""
+      if (!id) {
+        const made = addScene(current, "Level 1")
+        next = made.workspace
+        id = made.id
+      }
+      return addSceneObject(next, id, file).workspace
+    })
+    if (done) show("scene", id)
   }
   /**
    * Imports files: their bytes go to this device's file store, their
@@ -981,6 +1124,22 @@ export default function Workspace() {
         value: n.name,
         description: `${nodeProgress(w, n).percent}% of ${n.columns.join(" + ") || "no columns"}`,
       })),
+      feature: (w.features ?? []).map((f) => ({
+        value: f.name,
+        description: STATE_NAMES[featureStatus(w, f).state].toLowerCase(),
+      })),
+      scene: (w.scenes ?? []).map((s) => ({
+        value: s.name,
+        description: `${s.objects.length} objects`,
+      })),
+      table: (w.tables ?? []).map((t) => ({
+        value: t.name,
+        description: t.columns.map((c) => c.name).join(", "),
+      })),
+      soundgroup: (w.sounds ?? []).map((g) => ({
+        value: g.name,
+        description: `${g.fileIds.length} sounds`,
+      })),
       template: TEMPLATES.map((t) => ({ value: t.id, description: t.name })),
       texfile: [
         ...texProjects(w).map((p) => ({
@@ -1130,6 +1289,9 @@ export default function Workspace() {
       if (result.explorer) setExplorerOpen(true)
       if (result.file) annotate(result.file)
       if (result.placeFile) placeOnWhiteboard(result.placeFile)
+      if (result.show) choose(result.show.view)(result.show.id)
+      if (result.save)
+        download(result.save.name, result.save.content, result.save.type)
       if (result.download) {
         void downloadWorkspaceFile(result.download.fileId, result.download.format)
       }
@@ -1151,8 +1313,7 @@ export default function Workspace() {
         // `tab` asks to go there. Anything else (adding to the whiteboard, say)
         // only wants the view on screen, so it opens beside the terminal.
         if (here && !/^tab\b/i.test(input)) {
-          if (!findView(layout, result.view))
-            splitWith("row", result.view, { keepFocus: true })
+          showBeside(result.view)
         } else {
           if (/^tab\b/i.test(input)) setTerminalOpen(false)
           open(result.view)
@@ -1161,10 +1322,8 @@ export default function Workspace() {
       if (result.go) {
         if (result.go === "terminal") setCwd(null)
         else {
-          if (!findView(layout, result.go)) {
-            if (here) splitWith("row", result.go, { keepFocus: true })
-            else open(result.go)
-          }
+          if (here) showBeside(result.go)
+          else if (!findView(layout, result.go)) open(result.go)
           setCwd(result.go)
         }
       }
@@ -1312,30 +1471,34 @@ export default function Workspace() {
             </small>
           </div>
         </div>
-        <p className={styles.navLabel}>WORKSPACE</p>
         <nav aria-label={inPopup ? "Go to view" : "Workspace views"}>
-          {VIEWS.map((tab) => (
-            <button
-              key={tab}
-              className={view === tab ? styles.activeNav : ""}
-              aria-current={view === tab ? "page" : undefined}
-              title={
-                inPopup ? undefined : "Click to open · drag onto a pane to split"
-              }
-              {...(inPopup ? {} : dragProps(tab))}
-              onClick={() => {
-                if (inPopup && tab === "files") return setExplorerOpen(true)
-                open(tab)
-                if (inPopup) setTerminalOpen(false)
-              }}
-            >
-              <span aria-hidden="true">{icons[tab]}</span>
-              {names[tab]}
-              {tab === "inbox" && w.proposals.length > 0 && (
-                <small>{w.proposals.length}</small>
-              )}
-            </button>
-          ))}
+          {GROUPS.flatMap(({ name, views }) => [
+            <p key={name} className={styles.navLabel}>
+              {name}
+            </p>,
+            ...views.map((tab) => (
+              <button
+                key={tab}
+                className={view === tab ? styles.activeNav : ""}
+                aria-current={view === tab ? "page" : undefined}
+                title={
+                  inPopup ? undefined : "Click to open · drag onto a pane to split"
+                }
+                {...(inPopup ? {} : dragProps(tab))}
+                onClick={() => {
+                  if (inPopup && tab === "files") return setExplorerOpen(true)
+                  open(tab)
+                  if (inPopup) setTerminalOpen(false)
+                }}
+              >
+                <span aria-hidden="true">{icons[tab]}</span>
+                {names[tab]}
+                {tab === "inbox" && w.proposals.length > 0 && (
+                  <small>{w.proposals.length}</small>
+                )}
+              </button>
+            )),
+          ])}
         </nav>
         {!inPopup && (
           <div className={styles.sidebarBottom}>
@@ -1457,6 +1620,63 @@ export default function Workspace() {
           />
           Completed
         </label>
+        {task.moment && (
+          <button
+            className={styles.moment}
+            onClick={() => {
+              setSplitTask(task.id)
+              openMoment(task.moment!)
+            }}
+          >
+            {PLAY} Watch it happen at {clock(task.moment.at)}
+          </button>
+        )}
+        {(w.features ?? []).length > 0 && (
+          <>
+            <h2>Feature</h2>
+            <div className={styles.ticketFeatures}>
+              {taskFeatures(w, task.id).map((f) => (
+                <span key={f.id}>
+                  <button
+                    onClick={() => {
+                      setSplitTask(task.id)
+                      show("features", f.id)
+                    }}
+                  >
+                    ◆ {f.name}
+                  </button>
+                  <button
+                    className={styles.iconButton}
+                    aria-label={`Take off ${f.name}`}
+                    title="Take off this feature"
+                    onClick={() =>
+                      change((w) => linkFeatureTask(w, f.id, task.id, false))
+                    }
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+              <select
+                aria-label="Add this ticket to a feature"
+                value=""
+                onChange={(e) =>
+                  e.target.value &&
+                  change((w) => linkFeatureTask(w, e.target.value, task.id))
+                }
+              >
+                <option value="">Part of a feature…</option>
+                {(w.features ?? [])
+                  .filter((f) => !f.taskIds.includes(task.id))
+                  .map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          </>
+        )}
         <h2>Labels</h2>
         {w.labels.length ? (
           <div className={styles.badges}>
@@ -1571,7 +1791,7 @@ export default function Workspace() {
             {ticketFiles(w, task.id).map((file) => (
               <button
                 key={file.id}
-                title={`Open ${file.name} in Annotate`}
+                title={`Open ${file.name}`}
                 onClick={() => {
                   setSplitTask(task.id)
                   annotate(file.id)
@@ -2360,8 +2580,10 @@ export default function Workspace() {
         onPlace={setFilePlace}
         onImport={importFiles}
         onAnnotate={(id) => navigate(() => annotate(id))}
+        onOpenAsset={(id) => navigate(() => openAsset(id))}
         onOpenTask={(id) => navigate(() => setSplitTask(id))}
         onWhiteboard={placeOnWhiteboard}
+        links={links}
         notify={setNotice}
       />
     )
@@ -2378,7 +2600,13 @@ export default function Workspace() {
       <Annotator
         w={w}
         fileId={annotating}
-        onPick={setAnnotating}
+        onPick={(id) => {
+          const file = (w.files ?? []).find((f) => f.id === id)
+          // Models are commented on in their own viewer.
+          if (file && fileKind(file.mime, file.name) === "model")
+            show("assets", file.id)
+          else setAnnotating(id)
+        }}
         drafts={drafts}
         onDraft={(id, annotation) =>
           setDrafts((prev) => {
@@ -2392,6 +2620,62 @@ export default function Workspace() {
         onImport={importFiles}
         onOpenTask={(id) => setSplitTask(id)}
         onPlace={placeOnWhiteboard}
+        notify={setNotice}
+      />
+    )
+  }
+  function features() {
+    return (
+      <FeatureMap
+        w={w}
+        change={change}
+        selected={showing.features ?? null}
+        onSelect={choose("features")}
+        onOpenTask={setSplitTask}
+        onOpenFile={openAsset}
+        notify={setNotice}
+      />
+    )
+  }
+  function scene() {
+    return (
+      <SceneView
+        w={w}
+        change={change}
+        sceneId={showing.scene ?? null}
+        onScene={choose("scene")}
+        onOpenFile={openAsset}
+        onKeep={(file) => importFiles([file])}
+        notify={setNotice}
+      />
+    )
+  }
+  function assets() {
+    return (
+      <AssetView
+        w={w}
+        change={change}
+        amend={amend}
+        fileId={showing.assets ?? null}
+        onOpen={choose("assets")}
+        onImport={importFiles}
+        onAnnotate={annotate}
+        onOpenTask={setSplitTask}
+        onOpenFeature={(id) => show("features", id)}
+        onPlace={placeOnWhiteboard}
+        onAddToScene={addToScene}
+        links={links}
+        notify={setNotice}
+      />
+    )
+  }
+  function balance() {
+    return (
+      <BalanceView
+        w={w}
+        change={change}
+        tableId={showing.balance ?? null}
+        onTable={choose("balance")}
         notify={setNotice}
       />
     )
@@ -3128,6 +3412,10 @@ export default function Workspace() {
       terminal,
       board,
       whiteboard,
+      features,
+      scene,
+      assets,
+      balance,
       files,
       annotate: annotator,
       latex,
@@ -3187,7 +3475,7 @@ export default function Workspace() {
               aria-label="Split top and bottom"
               title="Split top and bottom and choose what to open (Ctrl+Shift+\ or H)"
             >
-              ⬓
+              {STACKED}
             </button>
           </div>
         </header>
@@ -3277,7 +3565,7 @@ export default function Workspace() {
                 }
                 renderLeaf={(pane) => (
                   <div
-                    className={`${styles.pane} ${pane.view === "whiteboard" ? styles.whiteboardPane : ""} ${pane.view === "files" || pane.view === "annotate" || pane.view === "latex" ? styles.fillPane : ""}`}
+                    className={`${styles.pane} ${pane.view === "whiteboard" ? styles.whiteboardPane : ""} ${pane.view && FILLING.has(pane.view) ? styles.fillPane : ""}`}
                   >
                     {pane.view ? (
                       render(pane.view)

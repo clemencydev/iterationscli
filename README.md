@@ -1,9 +1,11 @@
 # iterationscli
 
-A personal terminal, task board and whiteboard. Next.js 16, React 19, Tailwind 4.
+A workspace for planning and building a game: a feature map, a scene builder, an
+asset viewer and balance tables beside a terminal, task board and whiteboard.
+Next.js 16, React 19, Tailwind 4, three.js.
 
 - `/` — marketing page and the entry terminal (Ctrl+Y)
-- `/alpha` — the workspace: terminal, task board, whiteboard, files, annotate, LaTeX, statistics, incoming, history, customize
+- `/alpha` — the workspace: feature map, scene builder, assets, balance, terminal, task board, whiteboard, files, annotate, LaTeX, statistics, incoming, history, customize
 - `/dashboard` — the signed-in account board
 
 ## Develop
@@ -79,6 +81,48 @@ workspace's accent color.
   combined, every ticket counted once: `node new "Release" "In progress"
   "Done"`, `node connect|disconnect|color|rename|delete`. `progress` prints
   all of it. The arithmetic is in `lib/progress.ts`.
+
+## Making a game
+
+`game new "Name" [2d|3d]`, or the form on an empty feature map, sets a game up:
+folders, board columns, starter features, a design document and a balance table.
+One Ctrl+Z takes it all back.
+
+- **Feature map** (`components/alpha/FeatureMap.tsx`, `lib/features.ts`): what
+  the game needs and what comes first. Drag from a feature's arrow to the one
+  that needs it; a circle is refused. A feature is *ready* when everything
+  before it is done, and *done* when its tickets are and no asset it needs is
+  missing. `feature next` lists what can be built now.
+- **Assets** (`components/alpha/AssetView.tsx`, `lib/assets.ts`): the models,
+  sprites, textures and sounds in Files.
+  - Models (`ModelStage.tsx`): GLB, glTF, FBX, OBJ, STL and PLY, with their
+    animations, wireframe, triangle counts and comments pinned to the surface.
+    A glTF's or OBJ's other files are found by name in the same folder.
+  - Sprites (`SpriteStage.tsx`): the frame size is guessed from the file's name
+    or its transparent gaps. Clips export as Aseprite-style JSON.
+  - Textures (`TextureStage.tsx`): tiled, per channel, on a shape, with a seam
+    check and the video memory it takes.
+  - Sounds (`SoundStage.tsx`, `lib/audio.ts`): waveform, loop points and whether
+    the loop clicks. A sound group plays its files the way a game does, at
+    random with pitch and volume shifted.
+  - An image is a sprite or a texture by its name, then by its folder; the
+    switch at the top of the viewer overrules both.
+- **Scene builder** (`components/alpha/SceneView.tsx`, `lib/scene.ts`,
+  `lib/three/scene.ts`): blocks out a level from shapes, markers and your own
+  models. One unit is a metre. Exports a `.glb` (to Files or as a download) or
+  JSON with every position. It is for layout, not a replacement for an engine's
+  editor: no physics, scripts or lighting.
+- **Balance** (`components/alpha/BalanceView.tsx`, `lib/balance.ts`): tables with
+  formulas (`damage * attacks_per_second`), columns filled along a curve, and a
+  chart. Imports CSV; exports JSON or CSV.
+- **Playtests** (`lib/playtest.ts`): in Annotate, "→ Ticket" beside a comment on
+  a recording makes a ticket with that frame attached and a button back to the
+  moment.
+- **Linked project folder** (`hooks/use-linked-folders.ts`,
+  `lib/linked-folder.ts`, `lib/disk.ts`): shows a folder on disk in Files without
+  copying it. Chrome and Edge only (File System Access API), read-only, and the
+  browser asks for access again after a restart. Build folders such as
+  `Library`, `.godot` and `node_modules` are skipped.
 
 ## Files and annotations
 

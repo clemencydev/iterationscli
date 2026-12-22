@@ -4,6 +4,8 @@
 // so it runs under `node --test`.
 import type { Workspace } from "./alpha.ts"
 import type { Annotation } from "./annotations.ts"
+import type { AssetInfo } from "./assets.ts"
+import { unlinkFolder } from "./linked-folder.ts"
 
 export type Folder = {
   id: string
@@ -15,8 +17,20 @@ export type Folder = {
   videoId?: string
   /** The ticket this folder belongs to. A ticket has at most one. */
   taskId?: string
+  /**
+   * Set on a folder that mirrors one on this computer (lib/linked-folder.ts),
+   * with the paths in it that were removed from the explorer.
+   */
+  linked?: { ignored?: string[] }
 }
-export type FileKind = "image" | "video" | "audio" | "text" | "pdf" | "other"
+export type FileKind =
+  | "image"
+  | "model"
+  | "video"
+  | "audio"
+  | "text"
+  | "pdf"
+  | "other"
 export type FileEntry = {
   id: string
   name: string
@@ -35,6 +49,12 @@ export type FileEntry = {
   /** The file this is an annotated copy of. */
   copyOf?: string
   annotation?: Annotation
+  /** What it is to a game: frames, loop points, comments on a model. */
+  asset?: AssetInfo
+  /** Key of a small rendered picture, for files a browser cannot show itself. */
+  thumb?: string
+  /** Where it is in a linked folder; `missing` when it was not there last time. */
+  disk?: { root: string; path: string; missing?: boolean }
 }
 
 export const FOLDER_COLORS = [
@@ -48,6 +68,7 @@ export const FOLDER_COLORS = [
 ]
 export const FILE_KINDS: FileKind[] = [
   "image",
+  "model",
   "video",
   "audio",
   "text",
@@ -60,11 +81,14 @@ const newId = () => crypto.randomUUID()
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 const TEXT_TYPES =
-  /^(txt|md|markdown|csv|tsv|json|xml|ya?ml|log|srt|vtt|edl|ini|toml|html?|css|jsx?|tsx?|py|rb|go|rs|java|c|h|cpp|cs|sh|ps1|sql)$/i
+  /^(txt|md|markdown|csv|tsv|json|xml|ya?ml|log|srt|vtt|edl|ini|toml|html?|css|jsx?|tsx?|py|rb|go|rs|java|c|h|cpp|cs|sh|ps1|sql|gd|lua|glsl|hlsl|shader|mtl)$/i
 
 /** What kind of file this is, from its type and, failing that, its name. */
 export function fileKind(mime: string, name = ""): FileKind {
   const extension = name.split(".").pop() ?? ""
+  // First: systems report a 3D model as anything from text to a CAD drawing.
+  if (/^(glb|gltf|fbx|obj|stl|ply)$/i.test(extension)) return "model"
+  if (mime.startsWith("model/")) return "model"
   if (mime.startsWith("image/")) return "image"
   if (mime.startsWith("video/")) return "video"
   if (mime.startsWith("audio/")) return "audio"
@@ -241,6 +265,8 @@ export function updateFolder(
 export function deleteFolder(w: Workspace, id: string): Workspace {
   const folder = (w.folders ?? []).find((f) => f.id === id)
   if (!folder) throw new Error("Folder not found.")
+  // What is in a linked folder is only there because of the link.
+  if (folder.linked) return unlinkFolder(w, id)
   return {
     ...w,
     folders: (w.folders ?? [])
@@ -369,9 +395,20 @@ export function updateFile(
 
 /** Removes a file from the explorer. Its place on the whiteboard says it is gone. */
 export function deleteFile(w: Workspace, id: string): Workspace {
-  if (!(w.files ?? []).some((f) => f.id === id))
-    throw new Error("File not found.")
-  return { ...w, files: (w.files ?? []).filter((f) => f.id !== id) }
+  const file = (w.files ?? []).find((f) => f.id === id)
+  if (!file) throw new Error("File not found.")
+  const next = { ...w, files: (w.files ?? []).filter((f) => f.id !== id) }
+  const disk = file.disk
+  if (!disk) return next
+  // It is still on disk, so the next look at the folder has to skip it.
+  return {
+    ...next,
+    folders: (w.folders ?? []).map((f) =>
+      f.id === disk.root && f.linked
+        ? { ...f, linked: { ignored: [...(f.linked.ignored ?? []), disk.path] } }
+        : f
+    ),
+  }
 }
 
 /** Ties a file to a ticket, or unties it. */
@@ -680,7 +717,13 @@ export function addProject(
 
 /** Blob keys still in use by a workspace's files. */
 export const usedBlobs = (w: Pick<Workspace, "files">) =>
-  new Set((w.files ?? []).flatMap((file) => [file.blob, ...(file.annotation?.sources ?? []).map((s) => s.blob)]))
+  new Set(
+    (w.files ?? []).flatMap((file) => [
+      file.blob,
+      ...(file.thumb ? [file.thumb] : []),
+      ...(file.annotation?.sources ?? []).map((s) => s.blob),
+    ])
+  )
 
 /** Drops references to a deleted ticket from folders and files. */
 export function dropTaskRefs(w: Workspace, taskId: string): Workspace {

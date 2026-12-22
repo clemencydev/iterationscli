@@ -3,8 +3,11 @@
 // Where the bytes of imported files live: IndexedDB in this browser. The
 // workspace only holds each file's description (lib/files.ts), so files are
 // as large as the device allows and never bloat the synced workspace. They
-// stay on this device until a storage service is connected.
-import { useEffect, useState } from "react"
+// stay on this device until a storage service is connected. A file in a linked
+// folder is not stored at all: its key says where to read it (lib/disk.ts).
+import { useEffect, useState, useSyncExternalStore } from "react"
+import { diskVersion, onDiskChange, readDisk } from "./disk"
+import { isDiskKey } from "./linked-folder"
 
 const DATABASE = "iterations-files"
 const STORE = "blobs"
@@ -57,10 +60,12 @@ export async function putBlob(blob: Blob, key: string = crypto.randomUUID()) {
   return key
 }
 
-export const getBlob = (key: string) =>
-  run<Blob | undefined>("readonly", (store) => store.get(key)).catch(
-    () => undefined
-  )
+export const getBlob = (key: string): Promise<Blob | undefined> =>
+  isDiskKey(key)
+    ? readDisk(key)
+    : run<Blob | undefined>("readonly", (store) => store.get(key)).catch(
+        () => undefined
+      )
 
 /** A stored text file's contents; undefined when its bytes are not on this device. */
 export const getText = (key: string) =>
@@ -91,9 +96,12 @@ export async function pruneBlobs(keep: Set<string>) {
 export function blobUrl(key: string) {
   let url = urls.get(key)
   if (!url) {
-    url = getBlob(key).then((blob) =>
-      blob ? URL.createObjectURL(blob) : null
-    )
+    url = getBlob(key).then((blob) => {
+      if (blob) return URL.createObjectURL(blob)
+      // A linked folder may be connected later, so ask again next time.
+      if (isDiskKey(key)) urls.delete(key)
+      return null
+    })
     urls.set(key, url)
   }
   return url
@@ -105,6 +113,7 @@ export function blobUrl(key: string) {
  */
 export function useBlobUrl(key: string | undefined) {
   const [state, setState] = useState<{ key?: string; url?: string | null }>({})
+  const version = useSyncExternalStore(onDiskChange, diskVersion, () => 0)
   useEffect(() => {
     if (!key) return
     let current = true
@@ -114,7 +123,7 @@ export function useBlobUrl(key: string | undefined) {
     return () => {
       current = false
     }
-  }, [key])
+  }, [key, version])
   return state.key === key ? state.url : undefined
 }
 
@@ -175,6 +184,47 @@ export function mediaSize(file: Blob, kind = file.type.split("/")[0]): Promise<{
 }
 
 /** Hands the browser a file to save. */
+/** One frame of a stored video as a picture, or null when it cannot be read. */
+export async function videoStill(key: string, seconds: number) {
+  const url = await blobUrl(key)
+  if (!url) return null
+  const video = document.createElement("video")
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("timed out")), 8000)
+      video.muted = true
+      video.preload = "auto"
+      video.onerror = () => reject(new Error("unreadable"))
+      video.onloadeddata = () => {
+        // Seeking to where it already is never reports back.
+        video.currentTime = Math.min(
+          Math.max(seconds, 0.001),
+          Math.max(0.001, video.duration - 0.05)
+        )
+      }
+      video.onseeked = () => {
+        clearTimeout(timer)
+        resolve()
+      }
+      video.src = url
+    })
+    const scale = Math.min(1, 1280 / video.videoWidth)
+    const canvas = document.createElement("canvas")
+    canvas.width = Math.round(video.videoWidth * scale)
+    canvas.height = Math.round(video.videoHeight * scale)
+    canvas.getContext("2d")!.drawImage(video, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/webp", 0.85)
+    )
+    return blob && { blob, width: canvas.width, height: canvas.height }
+  } catch {
+    return null
+  } finally {
+    video.removeAttribute("src")
+    video.load()
+  }
+}
+
 export function download(name: string, content: Blob | string, type = "text/plain") {
   const url = URL.createObjectURL(
     typeof content === "string" ? new Blob([content], { type }) : content

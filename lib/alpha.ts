@@ -49,6 +49,11 @@ import {
   type Annotation,
 } from "./annotations.ts"
 import { TEMPLATES } from "./latex.ts"
+import { normalizeSounds, type SoundGroup } from "./assets.ts"
+import { normalizeFeatures, type Feature } from "./features.ts"
+import { normalizeScenes, type Scene } from "./scene.ts"
+import { normalizeTables, type BalanceTable } from "./balance.ts"
+import { executeGame } from "./game-commands.ts"
 import {
   fileProject,
   isTexSource,
@@ -75,6 +80,8 @@ export type Task = {
   comments: string[]
   /** Steps inside the ticket; ticking them moves its percentage. */
   checklist?: ChecklistItem[]
+  /** The moment of a recording it was made from, in seconds. */
+  moment?: { fileId: string; at: number }
 }
 export type Label = {
   id: string
@@ -596,6 +603,10 @@ export function normalizeWorkspace(saved: Workspace): Workspace {
   return {
     ...saved,
     ...normalizeFiles(saved),
+    features: normalizeFeatures(saved.features),
+    scenes: normalizeScenes(saved.scenes),
+    tables: normalizeTables(saved.tables),
+    sounds: normalizeSounds(saved.sounds),
     columnColors: Object.fromEntries(
       Object.entries(saved.columnColors ?? {}).filter(
         ([column, color]) => columns.has(column) && isHexColor(color)
@@ -649,6 +660,12 @@ export type Snapshot = {
   strokes: Stroke[]
   notes: string
   objects: WhiteboardObject[]
+  /** The feature map (lib/features.ts). */
+  features?: Feature[]
+  /** Levels blocked out in the scene builder (lib/scene.ts). */
+  scenes?: Scene[]
+  /** Balance tables (lib/balance.ts). */
+  tables?: BalanceTable[]
 }
 export type Proposal = {
   id: string
@@ -691,6 +708,8 @@ export type Workspace = Snapshot & {
   /** The file explorer: folders, and the files imported into the workspace. */
   folders?: Folder[]
   files?: FileEntry[]
+  /** Sounds a game picks from at random (lib/assets.ts). */
+  sounds?: SoundGroup[]
 }
 export const uid = () => crypto.randomUUID()
 /** Whether completions throw confetti: on unless turned off. */
@@ -717,6 +736,10 @@ export function initialWorkspace(): Workspace {
     nodes: [],
     folders: [],
     files: [],
+    features: [],
+    scenes: [],
+    tables: [],
+    sounds: [],
   }
 }
 export function snapshot(w: Workspace): Snapshot {
@@ -727,6 +750,11 @@ export function snapshot(w: Workspace): Snapshot {
     strokes: w.strokes,
     notes: w.notes,
     objects: w.objects ?? [],
+    // Left out while empty, so restoring an older checkpoint that has no say
+    // in them leaves them alone.
+    ...(w.features?.length ? { features: w.features } : {}),
+    ...(w.scenes?.length ? { scenes: w.scenes } : {}),
+    ...(w.tables?.length ? { tables: w.tables } : {}),
   })
 }
 export function checkpoint(w: Workspace, message: string): Workspace {
@@ -957,6 +985,24 @@ export const HELP = `BOARD
                                       node color "Release" #hex|reset
   label list|new|add|color            label new "Name" global|local [#hex]
                                       label add <task-id> "Name" · label color "Name" #hex
+GAME
+  game new "Name" [2d|3d]             Folders, columns, starter features, a design
+                                      document and a balance table for a game
+  feature list|new|show|done|reopen   The feature map. feature new "Dash"
+          rename|delete               feature show "Dash" says what is in its way
+  feature after "Dash" "Movement"     Dash comes after Movement (feature free undoes it)
+  feature need "Dash" sound "Whoosh"  An asset it needs: model animation sprite
+                                      texture sound other
+  feature fill "Dash" "Whoosh" <file-id>   The file that fills the need
+  feature ticket "Dash" "Title"|<task-id>  A new ticket for it, or an existing one
+  feature next                        What is ready to build, and what is blocked
+  asset list [model|sprite|texture|sound]  Game assets in Files
+  asset open <file-id>                Open one in the asset viewer
+  sound list|new|delete               Groups a game picks from: sound new "Steps" ["Folder"]
+  scene list|new|open|add|delete      scene add "Level 1" box|ramp|cylinder|sphere|
+                                      floor|marker|<file-id>
+  balance list|new|show|open|delete   Tables of game numbers
+  balance export "Name" [json|csv]    Download one for the game to read
 WHITEBOARD
   wb add sticky|text|document|kanban|arrow "Optional text"
   wb add link <task-id>               Ticket node; click it to open the ticket
@@ -979,21 +1025,21 @@ FILES
   file move <file-id> "Folder"|/      Move it to a folder (/ is the top level)
   file rename|delete <file-id>        file rename <file-id> "New name"
   clip [current|tie|untie|download|whiteboard]  Act on the file open in Annotate
-VIEWS
 LATEX
   tex templates                       The templates a document can start from
   tex new "Name" [template]           New document (default template: article)
   tex list                            Documents and their files
   tex open <file-id or "Document">    Open one in the LaTeX editor
 VIEWS
-  cd <view>  (tab <view>)             terminal board whiteboard files annotate latex
-                                      stats inbox history settings
+  cd <view>  (tab <view>)             terminal board whiteboard features scene
+                                      assets balance files annotate latex stats
+                                      inbox history settings
   vsplit [view]                       Split side by side; no view asks what to open
   hsplit [view]                       Split top and bottom
   close <view> · only                 Close a pane · keep only this one
                                       Views also answer to whiteboard, statistics,
                                       incoming, customize, tasks, notes, explorer,
-                                      annotations
+                                      annotations, map, level, sprites, sounds
 HISTORY
   undo · redo                         Step back and forward (Ctrl+Z · Ctrl+Shift+Z)
   checkpoint "Description"            Save a restore point
@@ -1026,6 +1072,10 @@ export type View =
   | "terminal"
   | "board"
   | "whiteboard"
+  | "features"
+  | "scene"
+  | "assets"
+  | "balance"
   | "files"
   | "annotate"
   | "latex"
@@ -1037,6 +1087,10 @@ export const VIEWS: View[] = [
   "terminal",
   "board",
   "whiteboard",
+  "features",
+  "scene",
+  "assets",
+  "balance",
   "files",
   "annotate",
   "latex",
@@ -1077,6 +1131,19 @@ const VIEW_ALIASES: Record<string, View> = {
   tex: "latex",
   documents: "latex",
   pdf: "latex",
+  feature: "features",
+  featuremap: "features",
+  map: "features",
+  scenes: "scene",
+  level: "scene",
+  levels: "scene",
+  asset: "assets",
+  models: "assets",
+  sprites: "assets",
+  textures: "assets",
+  sounds: "assets",
+  tables: "balance",
+  tuning: "balance",
 }
 /** The view a word names, or undefined. */
 export function resolveView(word: string | undefined): View | undefined {
@@ -1114,6 +1181,10 @@ export type CommandResult = {
   latex?:
     | { create: { name: string; template: string } }
     | { open: { folder: string | undefined; file?: string } }
+  /** Something to show in one of the game views, by id (null: nothing picked). */
+  show?: { view: "features" | "scene" | "assets" | "balance"; id: string | null }
+  /** Text to hand the browser as a file. */
+  save?: { name: string; content: string; type: string }
 }
 /** What a command may need to know about the device it runs on. */
 export type CommandContext = {
@@ -1246,6 +1317,8 @@ export function execute(
       )
     return matches[0]
   }
+  const game = executeGame(w, verb, sub, args)
+  if (game) return game
   const items = w.objects.filter((o) => o.kind !== "arrow")
   const arrows = w.objects.filter((o) => o.kind === "arrow")
   const item = (prefix: string | undefined, what = "whiteboard item") => {
@@ -1902,7 +1975,7 @@ export function execute(
             const old = w.tasks.find((t) => t.id === p.taskId)
             return `${p.source}: ${old ? `Update "${old.title}" → "${p.title}"${p.done !== undefined ? `; done: ${old.done} → ${p.done}` : ""}` : `Create "${p.title}"`}`
           })()
-        : "Restore tasks, columns, labels, drawing and notes. Current work will be checkpointed."
+        : "Restore tasks, columns, labels, drawing, notes, features, scenes and balance tables. Current work will be checkpointed."
     return {
       ...result(w, `${description}\n${verb} ${item.id.slice(0, 8)}? [Y/N]`),
       confirm: { type: verb, id: item.id },

@@ -6,6 +6,8 @@
 .thumb {
   position: relative;
   display: grid;
+  /* As tall as the box, so a tall picture is fitted and not cut off. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   overflow: hidden;
   background: color-mix(in srgb, var(--foreground) 6%, transparent);
@@ -16,6 +18,10 @@
   height: 100%;
   object-fit: contain;
 }
+/* Pixel art stays sharp when it is shown larger than it is. */
+.thumb > img[data-small] {
+  image-rendering: pixelated;
+}
 .glyph {
   color: var(--dim);
   font-size: 20px;
@@ -23,6 +29,9 @@
 }
 .glyph[data-kind="video"] {
   color: #60a5fa;
+}
+.glyph[data-kind="model"] {
+  color: #4ade80;
 }
 .glyph[data-kind="audio"] {
   color: #c084fc;
@@ -390,4 +399,27 @@ span.twist {
     border-right: 1px solid var(--line);
   }
   .main { padding: 12px; overflow: auto; }
+}
+
+.file[data-missing] {
+  opacity: 0.55;
+}
+.linked {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 11px;
+}
+.linked > span {
+  flex: 1;
+  min-width: 200px;
+}
+.explorer .showMore {
+  display: block;
+  margin: 14px auto 0;
 }

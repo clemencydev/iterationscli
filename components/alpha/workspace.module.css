@@ -249,7 +249,7 @@
   color: var(--dim);
   font-size: 9px;
   letter-spacing: 2px;
-  margin: 26px 10px 10px !important;
+  margin: 16px 10px 4px !important;
 }
 .sidebar nav {
   display: grid;
@@ -262,7 +262,7 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 9px 12px;
+  padding: 5px 12px;
   color: var(--dim);
 }
 .shell .sidebar nav button:hover {
@@ -1251,7 +1251,7 @@
   padding: 14px 12px;
 }
 .popupSidebar .navLabel {
-  margin-top: 18px !important;
+  margin-top: 14px !important;
 }
 .popupHint {
   padding: 8px 20px;
@@ -1513,6 +1513,31 @@
   display: flex;
   overflow: hidden;
   container-type: inline-size;
+}
+
+.loading {
+  margin: auto !important;
+  color: var(--dim);
+}
+
+/* ---- Ticket: the feature it is part of, the moment it was seen ---- */
+.ticketFeatures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+.ticketFeatures > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.shell .moment {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 18px;
 }
 
 /* ---- Ticket: checklist and files ---- */

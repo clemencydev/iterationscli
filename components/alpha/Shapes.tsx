@@ -317,6 +317,7 @@ export async function flattenImage(
 
 export const KIND_GLYPH: Record<ReturnType<typeof fileKind>, string> = {
   image: "▣",
+  model: "◈",
   video: "▶",
   audio: "♪",
   text: "≡",
@@ -326,7 +327,7 @@ export const KIND_GLYPH: Record<ReturnType<typeof fileKind>, string> = {
 
 /**
  * A small picture of a file: the image itself with its annotation drawn over
- * it, or a glyph for everything else.
+ * it, a rendered picture of a model, or a glyph for everything else.
  */
 export function FileThumb({
   file,
@@ -336,8 +337,10 @@ export function FileThumb({
   className?: string
 }) {
   const kind = fileKind(file.mime, file.name)
-  const url = useBlobUrl(kind === "image" ? file.blob : undefined)
-  if (kind === "image" && url)
+  const url = useBlobUrl(
+    kind === "image" ? file.blob : kind === "model" ? file.thumb : undefined
+  )
+  if (url)
     return (
       <span className={`${styles.thumb} ${className}`}>
         {file.width && file.height ? (
@@ -351,7 +354,16 @@ export function FileThumb({
         ) : (
           // A blob URL from this device's file store, not a remote image.
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={url} alt="" draggable={false} />
+          <img
+            src={url}
+            alt=""
+            draggable={false}
+            loading="lazy"
+            decoding="async"
+            data-small={
+              file.asset?.sprite || file.asset?.role === "sprite" ? "" : undefined
+            }
+          />
         )}
       </span>
     )

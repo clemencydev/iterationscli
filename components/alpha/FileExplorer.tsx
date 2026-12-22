@@ -5,6 +5,7 @@
 // of its own. The filter looks through every folder at once.
 import { useEffect, useState, type DragEvent, type ReactNode } from "react"
 import type { Workspace } from "@/lib/alpha"
+import { assetType } from "@/lib/assets"
 import { describeAnnotation } from "@/lib/annotations"
 import {
   addFolder,
@@ -31,6 +32,8 @@ import {
   type Folder,
 } from "@/lib/files"
 import { download, getBlob, storageEstimate } from "@/lib/file-store"
+import { canLinkFolders } from "@/lib/disk"
+import type { LinkedFolders } from "@/hooks/use-linked-folders"
 import Menu from "./Menu"
 import { FileThumb } from "./Shapes"
 import styles from "./files.module.css"
@@ -46,7 +49,10 @@ export type Place =
   | { type: "task"; id: string }
 
 const FILE_DRAG = "application/x-iterations-file"
+/** Files listed at once; a linked project can hold many hundreds. */
+const PAGE = 100
 const KIND_LABELS: Record<FileKind, string> = {
+  model: "3D models",
   image: "Images",
   video: "Video",
   audio: "Audio",
@@ -62,8 +68,10 @@ export default function FileExplorer({
   onPlace,
   onImport,
   onAnnotate,
+  onOpenAsset,
   onOpenTask,
   onWhiteboard,
+  links,
   notify,
 }: {
   w: Workspace
@@ -76,9 +84,12 @@ export default function FileExplorer({
     where?: { folder?: string; taskId?: string }
   ) => Promise<string[]>
   onAnnotate: (fileId: string) => void
+  /** Opens a model, picture or sound in the Assets view. */
+  onOpenAsset: (fileId: string) => void
   onOpenTask: (id: string) => void
   /** Puts a file on the whiteboard. */
   onWhiteboard: (fileId: string) => void
+  links: LinkedFolders
   notify: (message: string) => void
 }) {
   const [query, setQuery] = useState("")
@@ -88,6 +99,7 @@ export default function FileExplorer({
   const [closed, setClosed] = useState<Set<string>>(new Set())
   const [renaming, setRenaming] = useState<string | null>(null)
   const [showTickets, setShowTickets] = useState(true)
+  const [limit, setLimit] = useState(PAGE)
   const [usage, setUsage] = useState<{ usage: number; quota: number } | null>(
     null
   )
@@ -254,6 +266,9 @@ export default function FileExplorer({
               style={f.color ? { background: f.color } : undefined}
             />
             <span>{folderName(w, f)}</span>
+            {f.linked && (
+              <small title="Linked to a folder on this computer">⇄</small>
+            )}
             <small>{folderFiles(w, f.id).length || ""}</small>
           </button>
         </div>
@@ -273,6 +288,7 @@ export default function FileExplorer({
       <li
         key={file.id}
         className={styles.file}
+        data-missing={file.disk?.missing ? "" : undefined}
         draggable
         onDragStart={(e) => {
           e.dataTransfer.setData(FILE_DRAG, file.id)
@@ -282,7 +298,7 @@ export default function FileExplorer({
         <button
           className={styles.open}
           onClick={() => onAnnotate(file.id)}
-          title="Open in Annotate"
+          title="Open"
         >
           <FileThumb file={file} className={styles.fileThumb} />
         </button>
@@ -321,6 +337,7 @@ export default function FileExplorer({
           )}
           <small>
             {fileKindName} · {formatBytes(file.size)}
+            {file.disk?.missing ? " · not in your project folder any more" : ""}
             {file.copyOf ? " · annotated copy" : ""}
             {notes ? ` · ${notes}` : ""}
             {(filtering || everything || file.folder !== folder?.id) && path
@@ -359,7 +376,17 @@ export default function FileExplorer({
           label={`${file.name} options`}
           className={styles.more}
           items={[
-            { label: "Annotate", onSelect: () => onAnnotate(file.id) },
+            ...(assetType(w, file)
+              ? [
+                  {
+                    label: "Open in Assets",
+                    onSelect: () => onOpenAsset(file.id),
+                  },
+                ]
+              : []),
+            ...(fileKindName === "model"
+              ? []
+              : [{ label: "Annotate", onSelect: () => onAnnotate(file.id) }]),
             { label: "Rename", onSelect: () => setRenaming(file.id) },
             { label: "Place on whiteboard", onSelect: () => onWhiteboard(file.id) },
             ...w.tasks
@@ -557,7 +584,39 @@ export default function FileExplorer({
               }}
             />
           </label>
+          <button
+            title={
+              canLinkFolders()
+                ? "Shows your game's own asset files here, and follows them as you save"
+                : "Needs Chrome or Edge"
+            }
+            onClick={() =>
+              void links.link().then((id) => {
+                if (id) onPlace({ type: "folder", id })
+              })
+            }
+          >
+            Link project folder…
+          </button>
         </div>
+        {folder?.linked && (
+          <div className={styles.linked} role="status">
+            <span>
+              {links.states[folder.id] === "ready"
+                ? "⇄ Linked to a folder on this computer. Files are read from it as they are now, and nothing is written to it."
+                : links.states[folder.id] === "ask"
+                  ? "The browser needs your permission to read this folder again."
+                  : links.states[folder.id] === "gone"
+                    ? "This folder is on another device, or this browser no longer has it. Link it again to see its files."
+                    : "Looking for the folder…"}
+            </span>
+            {links.states[folder.id] === "ask" && (
+              <button onClick={() => void links.reconnect(folder.id)}>
+                Reconnect
+              </button>
+            )}
+          </div>
+        )}
         {!filtering && (
           <form
             className={styles.toolbar}
@@ -658,12 +717,18 @@ export default function FileExplorer({
             </select>
             <button
               className={styles.danger}
-              title="Its files and folders move up a level"
+              title={
+                folder.linked
+                  ? "Takes it out of this workspace. The files on disk stay."
+                  : "Its files and folders move up a level"
+              }
               onClick={() => {
                 if (
                   change(
                     (current) => deleteFolder(current, folder.id),
-                    "Folder deleted. What was in it moved up a level."
+                    folder.linked
+                      ? "Folder unlinked. Nothing on disk was changed."
+                      : "Folder deleted. What was in it moved up a level."
                   )
                 )
                   onPlace(
@@ -673,7 +738,7 @@ export default function FileExplorer({
                   )
               }}
             >
-              Delete folder
+              {folder.linked ? "Unlink folder" : "Delete folder"}
             </button>
           </div>
         )}
@@ -701,7 +766,17 @@ export default function FileExplorer({
           </ul>
         )}
         {shown.length > 0 ? (
-          <ul className={styles.files}>{shown.map(fileRow)}</ul>
+          <>
+            <ul className={styles.files}>{shown.slice(0, limit).map(fileRow)}</ul>
+            {shown.length > limit && (
+              <button
+                className={styles.showMore}
+                onClick={() => setLimit(limit + PAGE)}
+              >
+                Show more ({shown.length - limit} left)
+              </button>
+            )}
+          </>
         ) : (
           <div className={styles.empty}>
             {filtering

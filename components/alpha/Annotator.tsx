@@ -35,6 +35,7 @@ import {
   parseClock,
   tidyEdits,
   type Annotation,
+  type Mark,
   type Point,
   type Shape,
   type VideoEdit,
@@ -56,7 +57,14 @@ import {
   type FileEntry,
   type FileKind,
 } from "@/lib/files"
-import { download, getBlob, putBlob, useBlobUrl } from "@/lib/file-store"
+import {
+  download,
+  getBlob,
+  putBlob,
+  useBlobUrl,
+  videoStill,
+} from "@/lib/file-store"
+import { ticketFromMoment } from "@/lib/playtest"
 import { readPlayhead, watchPlayhead, writePlayhead, type VideoPlayhead } from "@/lib/video-playhead"
 import { FileThumb, flattenImage, KIND_GLYPH, ShapeLayer } from "./Shapes"
 import styles from "./annotator.module.css"
@@ -83,6 +91,7 @@ type Props = {
 }
 
 const KIND_NAMES: Record<FileKind, string> = {
+  model: "3D model",
   image: "Image",
   video: "Video",
   audio: "Audio",
@@ -263,6 +272,10 @@ function Editor({
   const url = useBlobUrl(file.blob)
   const annotation = drafts[file.id] ?? file.annotation ?? EMPTY
   const dirty = file.id in drafts
+  const latest = useRef(annotation)
+  useEffect(() => {
+    latest.current = annotation
+  })
   const [tie, setTie] = useState(true)
   const [sideOpen, setSideOpen] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -357,6 +370,42 @@ function Editor({
     } finally {
       setSaving(false)
     }
+  }
+
+  /** Makes a ticket of a comment, with the frame it was made on. */
+  async function ticketFrom(mark: Mark, source: { blob: string; at: number }) {
+    const picture = kind === "video" ? await videoStill(source.blob, source.at) : null
+    const key = picture && (await putBlob(picture.blob).catch(() => null))
+    let id = ""
+    const done = change((current) => {
+      const made = ticketFromMoment(current, {
+        fileId: file.id,
+        at: mark.at,
+        text: mark.text,
+        still:
+          picture && key
+            ? {
+                blob: key,
+                mime: picture.blob.type,
+                size: picture.blob.size,
+                width: picture.width,
+                height: picture.height,
+              }
+            : null,
+      })
+      id = made.id
+      return made.workspace
+    }, picture ? "Made a ticket with that frame." : "Made a ticket.")
+    if (!done) return
+    // The comments as they are by now: reading the frame took a moment.
+    const now = latest.current
+    onDraft(file.id, {
+      ...now,
+      marks: (now.marks ?? []).map((m) =>
+        m.id === mark.id ? { ...m, taskId: id } : m
+      ),
+    })
+    onOpenTask(id)
   }
 
   async function downloadFile() {
@@ -471,6 +520,12 @@ function Editor({
               edit={edit}
               duration={duration}
               onDuration={setDuration}
+              onTicket={ticketFrom}
+              openTask={(id) =>
+                w.tasks.some((t) => t.id === id)
+                  ? () => onOpenTask(id)
+                  : undefined
+              }
             />
           ) : (
             <Preview url={url} kind={kind} file={file} />
@@ -1058,6 +1113,8 @@ function MediaStage({
   edit,
   duration: primaryDuration,
   onDuration,
+  onTicket,
+  openTask,
 }: {
   sourceName: string
   video: boolean
@@ -1067,6 +1124,13 @@ function MediaStage({
   edit?: (patch: Partial<Annotation>) => void
   duration: number
   onDuration: (seconds: number) => void
+  /** Makes a ticket of a comment; `source` is its place in the file it is in. */
+  onTicket?: (
+    mark: Mark,
+    source: { blob: string; at: number }
+  ) => Promise<void>
+  /** How to open a ticket, or undefined when it is gone. */
+  openTask?: (id: string) => (() => void) | undefined
 }) {
   // One player, whichever element it is: both are media elements.
   const media = useRef<HTMLMediaElement>(null)
@@ -1085,6 +1149,8 @@ function MediaStage({
   const box = fitBox(size, natural)
   const edits = useMemo(() => annotation.edits ?? [], [annotation.edits])
   const marks = annotation.marks ?? []
+  /** The comment a ticket is being made of. */
+  const [ticketing, setTicketing] = useState<string | null>(null)
   const fps = annotation.fps ?? 30
   const sources = useMemo(() => videoSources({
     name: sourceName, blob: file.blob, duration: primaryDuration,
@@ -2140,6 +2206,29 @@ function MediaStage({
                     })
                   }
                 />
+                {onTicket && (
+                  <button
+                    title={
+                      m.taskId && openTask?.(m.taskId)
+                        ? "Open its ticket"
+                        : "Make this a ticket, with the frame it is about"
+                    }
+                    disabled={ticketing === m.id}
+                    onClick={() => {
+                      const opening = m.taskId && openTask?.(m.taskId)
+                      if (opening) return opening()
+                      const source =
+                        sources.findLast((s) => m.at >= s.start) ?? sources[0]
+                      setTicketing(m.id)
+                      void onTicket(m, {
+                        blob: source.blob,
+                        at: m.at - source.start,
+                      }).finally(() => setTicketing(null))
+                    }}
+                  >
+                    {m.taskId && openTask?.(m.taskId) ? "▤" : "→ Ticket"}
+                  </button>
+                )}
                 <button
                   className={styles.remove}
                   aria-label="Delete comment"

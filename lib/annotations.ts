@@ -30,7 +30,13 @@ export type Shape =
 /** A numbered comment pinned to a spot on an image. */
 export type Pin = { id: string; at: Point; text: string }
 /** A comment at a moment (seconds) of audio or video. */
-export type Mark = { id: string; at: number; text: string }
+export type Mark = {
+  id: string
+  at: number
+  text: string
+  /** The ticket it was made into. */
+  taskId?: string
+}
 export type VideoEdit =
   /** Text shown over the picture from `start` to `end`, centred on x, y (0–1). */
   | {

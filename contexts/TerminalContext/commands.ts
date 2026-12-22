@@ -84,7 +84,7 @@ export const Commands: Record<CommandName, Command> = {
 
 // The alpha workspace terminal (lib/alpha.ts `execute`) described in the same
 // shape, so lib/completion.ts can complete commands, subcommands and arguments.
-const VIEW_NAMES = ["terminal", "board", "whiteboard", "files", "annotate", "latex", "stats", "inbox", "history", "settings"];
+const VIEW_NAMES = ["terminal", "board", "whiteboard", "features", "scene", "assets", "balance", "files", "annotate", "latex", "stats", "inbox", "history", "settings"];
 const THEME_NAMES = ["list", "default", ...SCHEMES.map((scheme) => scheme.id), "phosphor", "amber", "violet"];
 const text = (name: string): CommandArguement => ({ name, descriprion: `"${name}"` });
 const task: CommandArguement = { name: "task-id", descriprion: "<task-id>", source: "task" };
@@ -95,6 +95,9 @@ const folder: CommandArguement = { name: "folder", descriprion: '"Folder"', sour
 const node: CommandArguement = { name: "node", descriprion: '"Node"', source: "node" };
 const hex = (reset = true): CommandArguement =>
   reset ? { name: "color", descriprion: "#hex|reset", values: ["reset"] } : { name: "color", descriprion: "[#hex]" };
+const feature: CommandArguement = { name: "feature", descriprion: '"Feature"', source: "feature" };
+const scene: CommandArguement = { name: "scene", descriprion: '"Scene"', source: "scene" };
+const table: CommandArguement = { name: "table", descriprion: '"Table"', source: "table" };
 const item: CommandArguement = { name: "item", descriprion: "<item number>" };
 const local = (name: string, usage: string, args?: CommandArguement[]): Command =>
   ({ name, usage, auth_required: false, args });
@@ -106,6 +109,70 @@ const group = (name: string, usage: string, commands: Command[]): Command => ({
 });
 
 export const WorkspaceCommands: Record<string, Command> = {
+  game: group("game", "Set up a game", [
+    local("new", "Folders, labels, a feature map, a design document and a balance table", [
+      text("name"),
+      { name: "kind", descriprion: "[2d|3d]", values: ["2d", "3d"] },
+    ]),
+  ]),
+  feature: group("feature", "The feature map: what the game will have", [
+    local("list", "Every feature in build order, with what is in its way"),
+    local("next", "What can be built now, and what is waiting"),
+    local("new", "Put a feature on the map", [text("name")]),
+    local("show", "Print a feature", [feature]),
+    local("after", "Say a feature needs another one first", [feature, feature]),
+    local("free", "Say it no longer needs the other one", [feature, feature]),
+    local("ticket", "Add a new or existing ticket to a feature", [feature, text("title or ticket ID")]),
+    local("need", "Say which asset a feature needs", [
+      feature,
+      { name: "kind", descriprion: "<kind>", values: ["model", "animation", "sprite", "texture", "sound", "other"] },
+      text("what it is"),
+    ]),
+    local("fill", "Fill a need with a file", [feature, text("what it is"), file]),
+    local("done", "Call a feature done", [feature]),
+    local("reopen", "Take that back", [feature]),
+    local("rename", "Rename a feature", [feature, text("new name")]),
+    local("delete", "Take a feature off the map", [feature]),
+  ]),
+  asset: group("asset", "Models, sprites, textures and sounds", [
+    local("list", "List game assets", [
+      { name: "type", descriprion: "[type]", values: ["model", "sprite", "texture", "sound"] },
+    ]),
+    local("open", "Open an asset in its viewer", [file]),
+  ]),
+  sound: group("sound", "Sound groups that play a different sound each time", [
+    local("list", "List sound groups"),
+    local("new", "Make a group, from a folder of sounds if you name one", [text("name"), folder]),
+    local("delete", "Delete a group (its files stay)", [
+      { name: "group", descriprion: '"Group"', source: "soundgroup" },
+    ]),
+  ]),
+  scene: group("scene", "Levels blocked out in the scene builder", [
+    local("list", "List scenes"),
+    local("new", "Start a scene", [text("name")]),
+    local("open", "Open a scene", [scene]),
+    local("add", "Add a shape, or a model or picture by file ID", [
+      scene,
+      {
+        name: "what",
+        descriprion: "<shape or file-id>",
+        values: ["box", "ramp", "cylinder", "sphere", "floor", "marker"],
+      },
+      text("name"),
+    ]),
+    local("delete", "Delete a scene", [scene]),
+  ]),
+  balance: group("balance", "Tables of the numbers a game is tuned with", [
+    local("list", "List tables"),
+    local("new", "Start a table", [text("name")]),
+    local("show", "Print a table with its formulas worked out", [table]),
+    local("open", "Open a table", [table]),
+    local("export", "Download a table", [
+      table,
+      { name: "format", descriprion: "[json|csv]", values: ["json", "csv"] },
+    ]),
+    local("delete", "Delete a table", [table]),
+  ]),
   task: group("task", "Create and manage tasks", [
     local("new", "Create a task", [text("title")]),
     local("list", "List every task"),

@@ -5,7 +5,7 @@ import { UseTerminal } from "@/hooks/use-terminal";
 import { fractalStore } from "./fractal-store";
 
 
-const phrases = ["Iterations", "Design At Your Fingertips", "By Programmers For Programmers", "Two Foots On My Feet"];
+const phrases = ["Iterations", "Design At Your Fingertips", "Map Your Game Before You Code It", "Two Foots On My Feet"];
 
 function Hero() {
   const { changeTerminalActive } = UseTerminal();

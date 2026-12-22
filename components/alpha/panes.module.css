@@ -215,3 +215,7 @@
     height: 70dvh;
   }
 }
+.stacked {
+  display: inline-block;
+  transform: rotate(90deg);
+}

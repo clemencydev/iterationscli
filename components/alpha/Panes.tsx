@@ -20,6 +20,9 @@ import styles from "./panes.module.css"
 /** What a dragged view carries, so panes can tell it from any other drag. */
 export const VIEW_DRAG = "application/x-iterations-view"
 
+/** ◫ on its side: the glyph for a stacked split is missing from many fonts. */
+export const STACKED = <span className={styles.stacked}>◫</span>
+
 /**
  * A divider between two panes. Drag it, or focus it and use the arrow keys;
  * double-click evens the two sides out. It measures its parent, so it works
@@ -204,7 +207,7 @@ export function PaneTree<V extends string>({
               title="Split top and bottom (Ctrl+Shift+\)"
               onClick={() => onSplit(pane.id, "column")}
             >
-              ⬓
+              {STACKED}
             </button>
             <button
               type="button"
@@ -288,7 +291,7 @@ export function PaneChooser<V extends string>({
           data-option
           onClick={() => onPick(option.view)}
         >
-          <kbd>{i + 1}</kbd>
+          <kbd>{i < 9 ? i + 1 : "·"}</kbd>
           <span>{option.label}</span>
           {option.hint && <small>{option.hint}</small>}
         </button>
