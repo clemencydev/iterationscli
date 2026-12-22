@@ -358,6 +358,7 @@ export const WorkspaceCommands: Record<string, Command> = {
   whoami: local("whoami", "Print who you are"),
   clear: local("clear", "Clear the terminal output"),
   cls: local("cls", "Clear the terminal output"),
+  share: local("share", "Switch workspace, or work in one together"),
   exit: local("exit", "Close the terminal window"),
   help: local("help", "List the help sections, or print one", [
     { name: "section", descriprion: "[section]", values: [...Object.keys(HELP_SECTIONS), "all"] },

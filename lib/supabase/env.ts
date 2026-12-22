@@ -33,3 +33,24 @@ export function requireSupabaseEnv() {
 
 /** Account sessions are signed with this; without it nobody can be signed in. */
 export const isAuthConfigured = () => !!process.env.JWT_SECRET
+
+/**
+ * Address and key a browser may have to listen for live changes. Only a key
+ * that is explicitly the public one: `supabaseEnv().key` can be the secret one.
+ */
+export function realtimeKey(): { url: string; key: string } | null {
+  const env = supabaseEnv()
+  if (!env || env.key === env.serverKey || isSecretKey(env.key)) return null
+  return { url: env.url, key: env.key }
+}
+
+/** Whether a key opens everything, whatever variable it was put in. */
+function isSecretKey(key: string) {
+  if (key.startsWith("sb_secret_")) return true
+  try {
+    const claims = JSON.parse(atob(key.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")))
+    return claims.role !== "anon"
+  } catch {
+    return !key.startsWith("sb_publishable_")
+  }
+}

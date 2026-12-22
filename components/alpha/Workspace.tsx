@@ -189,6 +189,11 @@ import LatexEditor, { type LatexOpen } from "./LatexEditor"
 import { createLatexProject } from "@/lib/latex-project"
 import { TEMPLATES } from "@/lib/latex"
 import FloatingFiles from "./FloatingFiles"
+import Sharing from "./Sharing"
+import { useSharedWorkspace } from "@/hooks/use-shared-workspace"
+import { comeBackTo, sharedBlobs, sharedHref } from "@/lib/shared-client"
+import { LOCAL, personal, QUIET } from "@/lib/shared-doc"
+import type { RoomStatus } from "@/lib/shared-room"
 import FileExplorer, { type Place } from "./FileExplorer"
 import { FileThumb } from "./Shapes"
 import {
@@ -271,16 +276,36 @@ const syncText: Record<SyncStatus, string> = {
   saving: "Saving to your account…",
   error: "Saved in this browser · account sync is unavailable right now",
 }
+const sharedText: Record<RoomStatus, string> = {
+  opening: "Opening the shared workspace…",
+  synced: "Shared · up to date",
+  saving: "Shared · saving…",
+  offline: "Offline · changes are kept here and sent when you are back",
+  "signed-out": "Signed out · sign in to keep sharing",
+  gone: "You are no longer in this workspace",
+  reset: "Opening the shared workspace…",
+  refused: "Your latest change could not be shared",
+}
+const VIEW_ONLY = "You can view this workspace but not change it."
 const stamp = (w: WorkspaceData): WorkspaceData => ({
   ...w,
   updated: new Date().toISOString(),
 })
+/** Accent, pen and the like, as last set in any shared workspace. */
+const SHARED_SETTINGS = "iterations:shared-settings"
 const SHELL_STORAGE = "iterations:shell"
 const HISTORY_STORAGE = "iterations:history"
 const LAYOUT_STORAGE = "iterations:layout"
 const SIDEBAR_STORAGE = "iterations:sidebar"
 const labelStyle = (label: Label) =>
   ({ "--label": label.color }) as CSSProperties
+
+/** A shared workspace's name as one word, for prompts. */
+const workspaceSlug = (name = "") =>
+  name
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-|-$/g, "") || "shared"
 
 /** Puts the keyboard inside a pane that is on screen. */
 function enterPane(id: string) {
@@ -294,14 +319,17 @@ function enterPane(id: string) {
   target.focus({ preventScroll: true })
 }
 
-export default function Workspace() {
+/** The workspace in this browser, or the shared one with the given id. */
+export default function Workspace({ shared }: { shared?: string }) {
   const { resolvedTheme, setTheme } = useTheme()
   const [w, setW] = useState<WorkspaceData>(initialWorkspace)
   // The workspace as of the last change, for work that finishes later (an
   // import, a save) and must build on what is there by then.
   const live = useRef(w)
   useEffect(() => {
-    live.current = w
+    // In a shared workspace somebody else's change may be ahead of what is on
+    // screen, so there everything that changes it sets this itself.
+    if (!shared) live.current = w
   })
   const [bindings,setBindings] = useState<Record<string,string>>({})
   useEffect(()=>{
@@ -482,7 +510,19 @@ export default function Workspace() {
           const saved: unknown = JSON.parse(raw)
           if (!isWorkspace(saved)) throw new Error("Invalid saved workspace")
           loaded = normalizeWorkspace(saved)
-          setW(loaded)
+          if (!shared) setW(loaded)
+        }
+        if (shared) {
+          // Its contents come from the server; only these are this person's.
+          const own = JSON.parse(localStorage.getItem(SHARED_SETTINGS) ?? "null")
+          live.current = {
+            ...live.current,
+            ...personal(loaded),
+            ...(own && typeof own === "object" ? own : {}),
+          }
+          setW(live.current)
+          setSettled(true)
+          return
         }
         setLog([
           {
@@ -500,16 +540,26 @@ export default function Workspace() {
         setReady(true)
       } catch {
         setStorageError(
-          "Saved workspace could not be loaded. Recover your browser data before clearing storage; autosave is disabled."
+          shared
+            ? "This browser is blocking storage, which shared workspaces need."
+            : "Saved workspace could not be loaded. Recover your browser data before clearing storage; autosave is disabled."
         )
       }
     }, 0)
     return () => clearTimeout(timer)
-  }, [])
+  }, [shared])
   /** The workspace as another tab saved it: not this tab's to save again. */
   const fromTab = useRef<WorkspaceData | null>(null)
   useEffect(() => {
     if (!ready || fromTab.current === w) return
+    if (shared) {
+      try {
+        localStorage.setItem(SHARED_SETTINGS, JSON.stringify(personal(w)))
+      } catch {
+        // They last for this visit only.
+      }
+      return
+    }
     try {
       localStorage.setItem(STORAGE, JSON.stringify(w))
     } catch {
@@ -522,7 +572,34 @@ export default function Workspace() {
       )
       return () => clearTimeout(timer)
     }
-  }, [w, ready])
+  }, [w, ready, shared])
+  /** This browser's own settings are in place, so a shared workspace may open. */
+  const [settled, setSettled] = useState(false)
+  const { state: sharing, room } = useSharedWorkspace(
+    settled ? shared : undefined,
+    (contents, first) => {
+      const next = { ...live.current, ...contents }
+      live.current = next
+      setW(next)
+      if (!first) return
+      setLog([
+        {
+          kind: "banner",
+          text: banner(shell, {
+            version: VERSION,
+            workspace: workspaceSlug(room.current?.name),
+            tasks: next.tasks.length,
+            done: next.tasks.filter((t) => t.done).length,
+            incoming: next.proposals.length,
+          }),
+        },
+      ])
+      setReady(true)
+    }
+  )
+  const [sharingOpen, setSharingOpen] = useState(false)
+  /** What to call this workspace in a prompt. */
+  const promptName = shared ? workspaceSlug(sharing?.name) : "personal"
   // Mirrors the workspace to the signed-in account when Supabase is configured;
   // otherwise this stays "local" and browser storage is the only copy.
   const [aside, setAsideList] = useState<SetAside[]>([])
@@ -533,7 +610,7 @@ export default function Workspace() {
     live.current = next
     setW(next)
   }, [])
-  const sync = useWorkspaceSync(w, ready, (remote, kept) => {
+  const sync = useWorkspaceSync(w, ready && !shared, (remote, kept) => {
     adopt(remote)
     if (!kept) return
     setAsideList(readAside())
@@ -542,7 +619,7 @@ export default function Workspace() {
     )
   })
   const [username, setUsername] = useState<string | null>(null)
-  const signedIn = sync === "synced" || sync === "saving"
+  const signedIn = sync === "synced" || sync === "saving" || (!!shared && ready)
   useEffect(() => {
     if (!signedIn) return
     let current = true
@@ -556,7 +633,7 @@ export default function Workspace() {
   // Follows changes made in another tab. Without this, whichever tab saved
   // last would write its own older copy over the other's work.
   useEffect(() => {
-    if (!ready) return
+    if (!ready || shared) return
     const follow = (raw: string | null) => {
       if (!raw) return
       try {
@@ -589,21 +666,26 @@ export default function Workspace() {
       window.removeEventListener("storage", onStorage)
       window.removeEventListener("pageshow", onShow)
     }
-  }, [ready, adopt])
+  }, [ready, shared, adopt])
   // Shortly after opening, drop stored file contents nothing refers to any
   // more. Only then: during a session a deleted file can still be undone.
   useEffect(() => {
-    if (!ready) return
-    const timer = setTimeout(() => {
+    if (!ready || shared) return
+    const timer = setTimeout(async () => {
       const keep = usedBlobs(live.current)
       for (const earlier of [...past.current, ...future.current])
         for (const key of usedBlobs(earlier)) keep.add(key)
       for (const { workspace } of readAside())
         for (const key of usedBlobs(workspace)) keep.add(key)
-      void pruneBlobs(keep).catch(() => {})
+      try {
+        for (const key of await sharedBlobs()) keep.add(key)
+        await pruneBlobs(keep)
+      } catch {
+        // Without knowing what shared workspaces use, delete nothing.
+      }
     }, 8000)
     return () => clearTimeout(timer)
-  }, [ready])
+  }, [ready, shared])
   useEffect(() => {
     if (!ready) return
     try {
@@ -704,11 +786,34 @@ export default function Workspace() {
     else dialog.current?.close()
   }, [selected])
 
+  /** Whether changes made now are taken: not for viewers, or once removed. */
+  const editable = () => {
+    const open = room.current
+    return (
+      !shared ||
+      (!!open &&
+        open.role !== "viewer" &&
+        open.status !== "gone" &&
+        open.status !== "reset")
+    )
+  }
   /**
    * Every edit to the workspace goes through here so it can be undone. Edits
    * that follow each other closely (a drag, a burst of typing) are one step.
    */
   const commit = (next: WorkspaceData) => {
+    if (shared) {
+      if (!editable())
+        throw new Error(
+          room.current?.status === "gone" ? sharedText.gone : VIEW_ONLY
+        )
+      const stamped = stamp(next)
+      room.current!.shared.apply(live.current, stamped, LOCAL)
+      celebrate(live.current, stamped)
+      live.current = stamped
+      setW(stamped)
+      return
+    }
     const now = Date.now()
     if (now - lastChange.current > 600 || !past.current.length)
       past.current = [...past.current, live.current].slice(-100)
@@ -732,6 +837,14 @@ export default function Workspace() {
   }
   /** Steps back (undo) or forward (redo). Returns false at either end. */
   const travel = (direction: "undo" | "redo") => {
+    if (shared) {
+      // Only this person's own changes; what others did since stays.
+      const open = room.current
+      if (!open || !editable() || !open.shared.travel(direction)) return false
+      live.current = { ...live.current, ...open.shared.read() }
+      setW(live.current)
+      return true
+    }
     const from = direction === "undo" ? past : future
     const to = direction === "undo" ? future : past
     const target = from.current[from.current.length - 1]
@@ -924,12 +1037,28 @@ export default function Workspace() {
   const amend = (fn: (current: WorkspaceData) => WorkspaceData) => {
     const current = live.current
     const next = fn(current)
-    if (next === current) return
+    if (next === current || !editable()) return
     const stamped = stamp(next)
+    if (shared) room.current!.shared.apply(current, stamped, QUIET)
     live.current = stamped
     setW(stamped)
   }
-  const links = useLinkedFolders(w, ready, { change, amend, notify: setNotice })
+  const linked = useLinkedFolders(w, ready && !shared, {
+    change,
+    amend,
+    notify: setNotice,
+  })
+  const links = shared
+    ? {
+        ...linked,
+        link: async () => {
+          setNotice(
+            "A folder on this computer cannot be read by anyone else. Import its files instead."
+          )
+          return null
+        },
+      }
+    : linked
   /** Opens a view at one of its things: a feature, scene, file or table. */
   const show = (next: View, id: string) => {
     choose(next)(id)
@@ -1355,7 +1484,7 @@ export default function Workspace() {
 
   const promptContext = {
     user: user?.username?.trim().toLowerCase().replace(/\s+/g, "-") || "you",
-    workspace: "personal",
+    workspace: promptName,
     // Where the prompt says you are: the view last `cd`-ed to while it is
     // still open, or the view a terminal window is floating over.
     view:
@@ -1398,7 +1527,9 @@ export default function Workspace() {
             "A review is pending. Enter Y to confirm or N to cancel."
           )
         if (input.toLowerCase() === "y") {
-          if (reviewedState.current !== w) {
+          // Others keep working in a shared workspace. That is fine: a merge
+          // or restore is applied on top of what is there by now.
+          if (!shared && reviewedState.current !== w) {
             setConfirm(undefined)
             throw new Error(
               "The workspace changed since review. Review the merge or restore again before confirming."
@@ -1406,8 +1537,8 @@ export default function Workspace() {
           }
           commit(
             confirm.type === "merge"
-              ? mergeProposal(w, confirm.id)
-              : revert(w, confirm.id)
+              ? mergeProposal(live.current, confirm.id)
+              : revert(live.current, confirm.id)
           )
         }
         setConfirm(undefined)
@@ -1446,7 +1577,7 @@ export default function Workspace() {
         return say(
           banner(next, {
             version: VERSION,
-            workspace: "personal",
+            workspace: promptName,
             tasks: w.tasks.length,
             done: w.tasks.filter((t) => t.done).length,
             incoming: w.proposals.length,
@@ -1464,12 +1595,17 @@ export default function Workspace() {
             : `Nothing to ${which}.`
         )
       }
-      const result = execute(w, input, boardCenter(), {
+      if (/^share$/i.test(input)) {
+        setSharingOpen(true)
+        return say("Sharing opened.")
+      }
+      const current = live.current
+      const result = execute(current, input, boardCenter(), {
         scheme,
         activeFile: annotating,
         drafts,
       })
-      if (result.workspace !== w) commit(result.workspace)
+      if (result.workspace !== current) commit(result.workspace)
       if (result.scheme) chooseScheme(result.scheme)
       if (result.celebrate)
         confetti({ size: 2, accent: result.workspace.accent, force: true })
@@ -1537,6 +1673,8 @@ export default function Workspace() {
         setSplitTask(result.ticket)
       }
       if (result.confirm) {
+        if (shared && result.confirm.type === "revert")
+          said = `This changes the workspace for everyone in it.\n${said}`
         setConfirm(result.confirm)
         reviewedState.current = w
       }
@@ -1596,7 +1734,9 @@ export default function Workspace() {
         throw new Error("That file is not an IterationsCLI workspace export.")
       if (
         !window.confirm(
-          "Replace this workspace with the backup? Export the current workspace first if you may want it back."
+          shared
+            ? "Replace this shared workspace, for everyone in it, with the backup?"
+            : "Replace this workspace with the backup? Export the current workspace first if you may want it back."
         )
       )
         return
@@ -1669,10 +1809,20 @@ export default function Workspace() {
         className={`${styles.sidebar} ${inPopup ? styles.popupSidebar : ""}`}
       >
         {!inPopup && (
-          <Link href="/" className={styles.brand}>
-            <span>i/</span> iterations
-            <span className={styles.brandSuffix}>cli</span>
-          </Link>
+          <>
+            <Link href="/" className={styles.brand}>
+              <span>i/</span> iterations
+              <span className={styles.brandSuffix}>cli</span>
+            </Link>
+            <button
+              className={styles.switcher}
+              title="Switch workspace, or share this one"
+              onClick={() => setSharingOpen(true)}
+            >
+              <span>{shared ? sharing?.name || "Shared" : "Personal"}</span>
+              <small>{shared ? "Shared" : "Share"}</small>
+            </button>
+          </>
         )}
         <nav
           aria-label={inPopup ? "Go to view" : "Workspace views"}
@@ -1805,7 +1955,15 @@ export default function Workspace() {
       <ShellTerminal
         flavor={shell}
         title={windowTitle(shell, promptContext)}
-        status={sync === "synced" || sync === "saving" ? "SYNCED" : "LOCAL"}
+        status={
+          sharing
+            ? sharing.status === "offline"
+              ? "OFFLINE"
+              : "SHARED"
+            : sync === "synced" || sync === "saving"
+              ? "SYNCED"
+              : "LOCAL"
+        }
         prompt={prompt}
         entries={log}
         value={command}
@@ -3598,7 +3756,9 @@ export default function Workspace() {
         <div className={styles.panel}>
           <h2>Your data</h2>
           <p className={styles.muted}>
-            {sync === "synced" || sync === "saving" || sync === "error"
+            {shared
+              ? "Shared with everyone in this workspace, and kept in this browser for when you are offline. Your accent, pen and terminal settings are your own. File contents stay on the device they were imported on."
+              : sync === "synced" || sync === "saving" || sync === "error"
               ? "Saved in this browser and synced to your account. Sign in on another device to pick up where you left off."
               : sync === "signed-out"
                 ? "Stored in this browser on this device. Sign in to sync this workspace to your account."
@@ -3620,7 +3780,7 @@ export default function Workspace() {
               />
             </label>
           </div>
-          {aside.length > 0 && (
+          {!shared && aside.length > 0 && (
             <>
               <h3>Kept from this browser</h3>
               <p className={styles.muted}>
@@ -3945,9 +4105,26 @@ export default function Workspace() {
               />
             ) : (
               <div className={`${styles.pane} ${styles.empty} ${styles.loading}`}>
-                {storageError
-                  ? "Workspace recovery needed."
-                  : "Opening workspace…"}
+                {storageError ? (
+                  "Workspace recovery needed."
+                ) : sharing?.status === "signed-out" ? (
+                  <Link
+                    href="/auth/sign-in"
+                    onClick={() => comeBackTo(sharedHref(shared!))}
+                  >
+                    Sign in to open this workspace
+                  </Link>
+                ) : sharing?.status === "gone" ? (
+                  <>
+                    This workspace was deleted, or you are not in it.{" "}
+                    <Link href="/alpha">Open your own</Link>
+                  </>
+                ) : sharing?.status === "offline" ? (
+                  sharing.problem ||
+                  "Could not reach the server. Trying again…"
+                ) : (
+                  "Opening workspace…"
+                )}
               </div>
             )}
           </div>
@@ -3986,13 +4163,18 @@ export default function Workspace() {
         <footer className={styles.statusbar}>
           <span>
             <span
-              className={`${styles.onlineDot} ${storageError || sync === "error" ? styles.offlineDot : ""}`}
+              className={`${styles.onlineDot} ${storageError || sync === "error" || (sharing && !["synced", "saving", "opening"].includes(sharing.status)) ? styles.offlineDot : ""}`}
             />
             {storageError
               ? "Storage needs attention"
-              : ready
-                ? syncText[sync]
-                : "Loading"}
+              : sharing
+                ? sharing.problem ||
+                  (sharing.status === "synced" && sharing.role === "viewer"
+                    ? "Shared · view only"
+                    : sharedText[sharing.status])
+                : ready && !shared
+                  ? syncText[sync]
+                  : "Loading"}
           </span>
           <span>
             {completed}/{w.tasks.length} complete{" "}
@@ -4000,6 +4182,16 @@ export default function Workspace() {
           </span>
         </footer>
       </div>
+      {sharingOpen && (
+        <Sharing
+          shared={shared}
+          name={sharing?.name ?? ""}
+          current={w}
+          onRenamed={() => void room.current?.look()}
+          onClose={() => setSharingOpen(false)}
+          onNotice={setNotice}
+        />
+      )}
       <dialog
         ref={terminalDialog}
         className={styles.terminalPopup}

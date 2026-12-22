@@ -100,6 +100,294 @@ create table if not exists iterations.auth_attempts (
 );
 create index if not exists auth_attempts_key_at_idx on iterations.auth_attempts (key, at);
 
+-- Shared workspaces (app/api/workspaces/*) -------------------------------------
+-- A workspace several people edit at once. Its contents are a list of small
+-- changes (Yjs updates, base64) numbered in the order they were saved; the
+-- browser merges them (lib/shared-doc.ts). Everything goes through the
+-- functions below, which check that the account is a member first.
+create table if not exists iterations.shared_workspaces (
+  workspace_id uuid primary key default gen_random_uuid(),
+  name         text not null,
+  -- Number of the last saved change.
+  seq          bigint not null default 0,
+  bytes        bigint not null default 0,
+  -- Name of the live channel that says "something changed". Only members are
+  -- told it, and it changes when somebody is removed.
+  topic        uuid not null default gen_random_uuid(),
+  created_at   timestamptz not null default now()
+);
+create table if not exists iterations.workspace_members (
+  workspace_id uuid not null references iterations.shared_workspaces (workspace_id) on delete cascade,
+  user_id      bigint not null references iterations.users (user_id) on delete cascade,
+  role         text not null check (role in ('owner', 'editor', 'viewer')),
+  joined_at    timestamptz not null default now(),
+  primary key (workspace_id, user_id)
+);
+create index if not exists workspace_members_user_idx on iterations.workspace_members (user_id);
+create table if not exists iterations.workspace_updates (
+  workspace_id uuid not null references iterations.shared_workspaces (workspace_id) on delete cascade,
+  seq          bigint not null,
+  data         text not null,
+  at           timestamptz not null default now(),
+  primary key (workspace_id, seq)
+);
+-- Invite links. Only a hash is kept, so the table cannot be used to get in.
+create table if not exists iterations.workspace_invites (
+  token_hash   text primary key,
+  workspace_id uuid not null references iterations.shared_workspaces (workspace_id) on delete cascade,
+  role         text not null check (role in ('editor', 'viewer')),
+  created_by   bigint references iterations.users (user_id) on delete cascade,
+  expires_at   timestamptz not null default now() + interval '7 days'
+);
+create index if not exists workspace_invites_workspace_idx on iterations.workspace_invites (workspace_id);
+
+-- When the last owner leaves or deletes their account, the longest-standing
+-- editor (else viewer) takes over. With nobody left the workspace goes too.
+create or replace function iterations.ws_keep_owner() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  -- Waits for anybody else leaving at the same time.
+  perform 1 from iterations.shared_workspaces where workspace_id = old.workspace_id for update;
+  if not found then return null; end if;
+  if exists (select 1 from iterations.workspace_members
+             where workspace_id = old.workspace_id and role = 'owner') then
+    return null;
+  end if;
+  update iterations.workspace_members set role = 'owner'
+  where workspace_id = old.workspace_id and user_id = (
+    select m.user_id from iterations.workspace_members m
+    where m.workspace_id = old.workspace_id
+    order by m.role = 'editor' desc, m.joined_at, m.user_id limit 1);
+  if not found then
+    delete from iterations.shared_workspaces where workspace_id = old.workspace_id;
+  end if;
+  return null;
+end $$;
+drop trigger if exists ws_keep_owner on iterations.workspace_members;
+create trigger ws_keep_owner after delete on iterations.workspace_members
+  for each row execute function iterations.ws_keep_owner();
+
+create or replace function iterations.ws_role(p_workspace uuid, p_user bigint) returns text
+language sql stable set search_path = '' as $$
+  select role from iterations.workspace_members
+  where workspace_id = p_workspace and user_id = p_user
+$$;
+
+create or replace function iterations.ws_create(p_user bigint, p_name text) returns jsonb
+language plpgsql set search_path = '' as $$
+declare made uuid;
+begin
+  if (select count(*) from iterations.workspace_members
+      where user_id = p_user and role = 'owner') >= 50 then
+    return jsonb_build_object('error', 'too_many');
+  end if;
+  insert into iterations.shared_workspaces (name) values (p_name) returning workspace_id into made;
+  insert into iterations.workspace_members (workspace_id, user_id, role) values (made, p_user, 'owner');
+  return jsonb_build_object('id', made);
+end $$;
+
+create or replace function iterations.ws_list(p_user bigint) returns jsonb
+language sql stable set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', w.workspace_id, 'name', w.name, 'role', m.role,
+    'members', (select count(*) from iterations.workspace_members n where n.workspace_id = w.workspace_id)
+  ) order by lower(w.name), w.created_at), '[]'::jsonb)
+  from iterations.workspace_members m
+  join iterations.shared_workspaces w using (workspace_id)
+  where m.user_id = p_user
+$$;
+
+-- Changes after p_after, at most about 3 MB at a time (but always at least one).
+create or replace function iterations.ws_pull(p_workspace uuid, p_user bigint, p_after bigint) returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object(
+    'name', w.name, 'topic', w.topic, 'seq', w.seq, 'role', m.role,
+    'updates', coalesce((
+      select jsonb_agg(jsonb_build_object('seq', u.seq, 'data', u.data) order by u.seq)
+      from (
+        select x.seq, x.data,
+          sum(length(x.data)) over (order by x.seq) as total,
+          row_number() over (order by x.seq) as place
+        from (select seq, data from iterations.workspace_updates
+              where workspace_id = p_workspace and seq > p_after
+              order by seq limit 1000) x
+      ) u
+      where u.total <= 3000000 or u.place = 1), '[]'::jsonb))
+  from iterations.shared_workspaces w
+  join iterations.workspace_members m on m.workspace_id = w.workspace_id and m.user_id = p_user
+  where w.workspace_id = p_workspace
+$$;
+
+-- Saves one change. Updating the workspace row first makes saves take turns, so
+-- nobody can see number 6 before number 5 is there.
+create or replace function iterations.ws_push(p_workspace uuid, p_user bigint, p_data text) returns jsonb
+language plpgsql set search_path = '' as $$
+declare
+  who text := iterations.ws_role(p_workspace, p_user);
+  saved iterations.shared_workspaces;
+begin
+  if who is null then return jsonb_build_object('error', 'not_member'); end if;
+  if who = 'viewer' then return jsonb_build_object('error', 'read_only'); end if;
+  update iterations.shared_workspaces
+    set seq = seq + 1, bytes = bytes + length(p_data)
+    where workspace_id = p_workspace and bytes + length(p_data) <= 60000000
+    returning * into saved;
+  if not found then return jsonb_build_object('error', 'full'); end if;
+  insert into iterations.workspace_updates (workspace_id, seq, data) values (p_workspace, saved.seq, p_data);
+  return jsonb_build_object('seq', saved.seq, 'topic', saved.topic);
+end $$;
+
+-- The small changes saved since the last large one, oldest first, to be merged.
+create or replace function iterations.ws_loose(p_workspace uuid) returns jsonb
+language sql stable set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('seq', seq, 'data', data) order by seq), '[]'::jsonb)
+  from (
+    select seq, data, sum(length(data)) over (order by seq) as total
+    from iterations.workspace_updates
+    where workspace_id = p_workspace and seq > coalesce((
+      select max(seq) from iterations.workspace_updates
+      where workspace_id = p_workspace and length(data) > 1000000), 0)
+  ) x where total <= 1500000
+$$;
+-- Puts one merged change in the place of several, if they are all still there.
+-- It keeps the last number, so someone halfway through gets all of it again,
+-- which is harmless.
+create or replace function iterations.ws_compact(
+  p_workspace uuid, p_from bigint, p_to bigint, p_count bigint, p_data text) returns boolean
+language plpgsql set search_path = '' as $$
+declare
+  there bigint;
+  size bigint;
+begin
+  perform 1 from iterations.shared_workspaces where workspace_id = p_workspace for update;
+  select count(*), coalesce(sum(length(data)), 0) into there, size
+  from iterations.workspace_updates
+  where workspace_id = p_workspace and seq between p_from and p_to;
+  if there <> p_count then return false; end if;
+  delete from iterations.workspace_updates
+    where workspace_id = p_workspace and seq between p_from and p_to;
+  insert into iterations.workspace_updates (workspace_id, seq, data) values (p_workspace, p_to, p_data);
+  update iterations.shared_workspaces set bytes = bytes - size + length(p_data)
+    where workspace_id = p_workspace;
+  return true;
+end $$;
+
+create or replace function iterations.ws_rename(p_workspace uuid, p_user bigint, p_name text) returns jsonb
+language plpgsql set search_path = '' as $$
+begin
+  if iterations.ws_role(p_workspace, p_user) is distinct from 'owner' then
+    return jsonb_build_object('error', 'not_owner');
+  end if;
+  update iterations.shared_workspaces set name = p_name where workspace_id = p_workspace;
+  return '{}'::jsonb;
+end $$;
+
+create or replace function iterations.ws_delete(p_workspace uuid, p_user bigint) returns jsonb
+language plpgsql set search_path = '' as $$
+begin
+  if iterations.ws_role(p_workspace, p_user) is distinct from 'owner' then
+    return jsonb_build_object('error', 'not_owner');
+  end if;
+  delete from iterations.shared_workspaces where workspace_id = p_workspace;
+  return '{}'::jsonb;
+end $$;
+
+-- Who is in it, and how many invite links work. Null for anybody else.
+create or replace function iterations.ws_people(p_workspace uuid, p_user bigint) returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object(
+    'invites', (select count(*) from iterations.workspace_invites
+                where workspace_id = p_workspace and expires_at > now()),
+    'members', (select jsonb_agg(jsonb_build_object(
+        'id', m.user_id, 'username', u.username, 'role', m.role, 'you', m.user_id = p_user
+      ) order by m.role = 'owner' desc, m.joined_at, m.user_id)
+      from iterations.workspace_members m join iterations.users u using (user_id)
+      where m.workspace_id = p_workspace))
+  where iterations.ws_role(p_workspace, p_user) is not null
+$$;
+
+create or replace function iterations.ws_set_role(
+  p_workspace uuid, p_user bigint, p_target bigint, p_role text) returns jsonb
+language plpgsql set search_path = '' as $$
+begin
+  perform 1 from iterations.shared_workspaces where workspace_id = p_workspace for update;
+  if iterations.ws_role(p_workspace, p_user) is distinct from 'owner' then
+    return jsonb_build_object('error', 'not_owner');
+  end if;
+  if p_target = p_user then return jsonb_build_object('error', 'yourself'); end if;
+  if iterations.ws_role(p_workspace, p_target) is null then
+    return jsonb_build_object('error', 'no_such_member');
+  end if;
+  update iterations.workspace_members set role = p_role
+    where workspace_id = p_workspace and user_id = p_target;
+  -- Handing it over: there is one owner.
+  if p_role = 'owner' then
+    update iterations.workspace_members set role = 'editor'
+      where workspace_id = p_workspace and user_id = p_user;
+  end if;
+  return '{}'::jsonb;
+end $$;
+
+-- Leave (yourself), or take somebody out (owner). Then links stop working too,
+-- or the person could walk back in with one.
+create or replace function iterations.ws_remove(p_workspace uuid, p_user bigint, p_target bigint) returns jsonb
+language plpgsql set search_path = '' as $$
+begin
+  if p_target <> p_user then
+    if iterations.ws_role(p_workspace, p_user) is distinct from 'owner' then
+      return jsonb_build_object('error', 'not_owner');
+    end if;
+    delete from iterations.workspace_invites where workspace_id = p_workspace;
+    update iterations.shared_workspaces set topic = gen_random_uuid() where workspace_id = p_workspace;
+  end if;
+  delete from iterations.workspace_members where workspace_id = p_workspace and user_id = p_target;
+  return '{}'::jsonb;
+end $$;
+
+create or replace function iterations.ws_invite(
+  p_workspace uuid, p_user bigint, p_role text, p_hash text) returns jsonb
+language plpgsql set search_path = '' as $$
+begin
+  if iterations.ws_role(p_workspace, p_user) is distinct from 'owner' then
+    return jsonb_build_object('error', 'not_owner');
+  end if;
+  delete from iterations.workspace_invites where expires_at < now();
+  insert into iterations.workspace_invites (token_hash, workspace_id, role, created_by)
+    values (p_hash, p_workspace, p_role, p_user);
+  return '{}'::jsonb;
+end $$;
+create or replace function iterations.ws_uninvite(p_workspace uuid, p_user bigint) returns jsonb
+language plpgsql set search_path = '' as $$
+begin
+  if iterations.ws_role(p_workspace, p_user) is distinct from 'owner' then
+    return jsonb_build_object('error', 'not_owner');
+  end if;
+  delete from iterations.workspace_invites where workspace_id = p_workspace;
+  return '{}'::jsonb;
+end $$;
+-- What a link leads to, or null when it does not work (any more).
+create or replace function iterations.ws_invited(p_hash text) returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object('id', w.workspace_id, 'name', w.name, 'role', i.role, 'by', u.username)
+  from iterations.workspace_invites i
+  join iterations.shared_workspaces w using (workspace_id)
+  left join iterations.users u on u.user_id = i.created_by
+  where i.token_hash = p_hash and i.expires_at > now()
+$$;
+create or replace function iterations.ws_join(p_hash text, p_user bigint) returns jsonb
+language plpgsql set search_path = '' as $$
+declare found_invite iterations.workspace_invites;
+begin
+  select * into found_invite from iterations.workspace_invites
+    where token_hash = p_hash and expires_at > now() for share;
+  if not found then return jsonb_build_object('error', 'bad_invite'); end if;
+  -- Someone who is in already keeps the role they have.
+  insert into iterations.workspace_members (workspace_id, user_id, role)
+    values (found_invite.workspace_id, p_user, found_invite.role)
+    on conflict do nothing;
+  return jsonb_build_object('id', found_invite.workspace_id);
+end $$;
+
 -- Access -----------------------------------------------------------------------
 -- Row level security is on with no policies, so the publishable/anon key can
 -- read nothing by itself. The server routes need a key that may:
@@ -112,19 +400,26 @@ alter table iterations.columns    enable row level security;
 alter table iterations.tickets    enable row level security;
 alter table iterations.workspaces enable row level security;
 alter table iterations.auth_attempts enable row level security;
+alter table iterations.shared_workspaces enable row level security;
+alter table iterations.workspace_members enable row level security;
+alter table iterations.workspace_updates enable row level security;
+alter table iterations.workspace_invites enable row level security;
 
 -- The keys a browser may hold get nothing at all.
 revoke all on all tables in schema iterations from anon, authenticated;
 revoke all on all sequences in schema iterations from anon, authenticated;
+revoke all on all functions in schema iterations from public, anon, authenticated;
 revoke usage on schema iterations from anon, authenticated;
 
 grant usage on schema iterations to service_role;
 grant all on all tables in schema iterations to service_role;
 grant all on all sequences in schema iterations to service_role;
+grant execute on all functions in schema iterations to service_role;
 
 --   Alternative (only if you cannot set SUPABASE_SERVICE_ROLE_KEY): let the
 --   publishable key through. Anyone holding that key — it is public — could then
 --   read and write every row, including password hashes. Uncomment knowingly.
+--   Shared workspaces do not work this way; they need the service role key.
 -- grant usage on schema iterations to anon;
 -- grant all on all tables in schema iterations to anon;
 -- grant all on all sequences in schema iterations to anon;

@@ -1878,3 +1878,80 @@
   border-radius: var(--radius);
   container-type: inline-size;
 }
+
+/* ---- Shared workspaces ---- */
+.shell .sidebar .switcher {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -12px 0 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  background: var(--background);
+  text-align: left;
+}
+.switcher > span,
+.workspaces button > span,
+.people li > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.switcher small,
+.workspaces small,
+.people small {
+  flex: none;
+  color: var(--dim);
+  font-size: 10px;
+}
+.sharing h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.sharing h3 {
+  margin: 0 0 10px;
+  font-size: 12px;
+}
+.sharing section {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.workspaces,
+.people {
+  display: grid;
+  gap: 4px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.workspaces button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+}
+.workspaces button[aria-current] {
+  border-color: var(--alpha-accent);
+}
+.people li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+.people li > span {
+  flex: 1;
+}
+.inviteLink {
+  width: 100%;
+}
+@media (max-width: 760px) {
+  .shell .sidebar .switcher {
+    margin: 0;
+  }
+}

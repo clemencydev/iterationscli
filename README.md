@@ -32,6 +32,21 @@ When an account already holds a workspace, signing in opens that one; work
 already in the browser is never sent over it, but kept under Customize → Your
 data (`lib/sync.ts`). Tabs of the same browser follow each other's changes.
 
+A **shared workspace** (`/alpha?w=<id>`) is edited by several people at once.
+Make one, invite people and switch between workspaces from the button at the
+top of the sidebar, or with `share` in the terminal. The personal workspace
+above is not affected; a shared one can start as a copy of it.
+
+- `lib/shared-doc.ts` turns a workspace into a Yjs document and back, writing
+  only what an edit changed. Different things edited at once are both kept; on
+  the same field the last one wins, and that includes text: two people typing
+  in one note overwrite each other. Undo takes back only your own changes.
+- `lib/shared-room.ts` sends and fetches changes. Unsent ones are kept in this
+  browser (`lib/shared-client.ts`), so it works offline.
+- `app/api/workspaces/*` calls the `ws_*` functions in `supabase/schema.sql`,
+  which check who is a member and what they may do.
+- Accent, theme, pen and confetti settings stay each person's own.
+
 Imported files are different: only their descriptions (name, folder, ticket,
 annotation) live in the workspace. Their contents stay in the browser they were
 imported in (IndexedDB, `lib/file-store.ts`), so on another device a file is
@@ -52,6 +67,7 @@ Nothing is required to run locally. To turn on accounts and sync:
 | `SUPABASE_URL` | yes | Project URL, `https://<ref>.supabase.co`. `NEXT_PUBLIC_SUPABASE_URL` is also accepted. |
 | `SUPABASE_SERVICE_ROLE_KEY` | recommended | Service role (secret) key. Server only. The schema enables row level security with no policies, so the server routes need this key. `SUPABASE_SECRET_KEY` is also accepted. |
 | `SUPABASE_PUBLISHABLE_KEY` | alternative | Publishable / anon key, used when no service role key is set. Then you must also apply the commented-out "Alternative" grants at the bottom of `supabase/schema.sql`. `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are also accepted. |
+| `SUPABASE_PUBLISHABLE_KEY` (with the service role key) | recommended for sharing | Lets browsers hear about changes in a shared workspace right away through Supabase Realtime. Only change numbers travel that way, never contents. Without it they look every 2 seconds. |
 | `JWT_SECRET` | yes | Long random string that signs the sign-in cookie, e.g. `openssl rand -base64 48`. |
 
 Restart the dev server after changing them. Sign up from the entry terminal

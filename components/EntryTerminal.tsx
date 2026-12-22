@@ -1,5 +1,6 @@
 "use client"
 
+import { afterSignIn } from "@/lib/shared-client"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import {
@@ -298,7 +299,7 @@ export default function EntryTerminal({
       setUsername("")
       await checkSession?.()
       if (startAtLogin && !controller.signal.aborted) {
-        router.replace("/dashboard")
+        router.replace(afterSignIn())
         return
       }
       write(

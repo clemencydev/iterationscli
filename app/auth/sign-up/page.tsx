@@ -1,4 +1,5 @@
 'use client'
+import { afterSignIn } from "@/lib/shared-client"
 import React from "react";
 import { useState } from "react";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
@@ -39,7 +40,7 @@ function SignUpPage() {
       }
 
       await checkSession?.();
-      router.push("/dashboard");
+      router.push(afterSignIn());
     } catch (error) {
       console.log("Could not sign in: Serverside exception: ", error);
     }

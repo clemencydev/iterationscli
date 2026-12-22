@@ -1050,6 +1050,7 @@ HISTORY
   inbox                               List incoming proposals
   merge <proposal-id>                 Merge one (asks Y/N)
 SHELL
+  share                               Switch workspace, or work in one together
   stats                               Progress at a glance
   theme list                          Site themes: the schemes a terminal ships with
   theme <name>                        campbell, campbell-powershell, solarized-dark,
