@@ -1,5 +1,5 @@
 "use client"
-import { useRef, type CSSProperties, type PointerEvent } from "react"
+import { useState, useEffect, useRef, type CSSProperties, type PointerEvent } from "react"
 import {
   lineEnds,
   nearestSide,
@@ -14,6 +14,8 @@ import { describeAnnotation } from "@/lib/annotations"
 import { WhiteboardVideo } from "./Annotator"
 import { FileThumb } from "./Shapes"
 import styles from "./whiteboard.module.css"
+import {getBlob,useBlobUrl} from "@/lib/file-store"
+import PdfView from "./PdfView"
 import BoardIcon from "./BoardIcon"
 import DocumentEditor from "./DocumentEditor"
 
@@ -422,7 +424,7 @@ export default function BoardObject({
           ))}
         </select>
       )}
-      {isVideo && (
+      {file && (
         <button type="button" title="Open in Annotate" aria-label={`Open ${file.name} in Annotate`}
           onClick={() => onOpenFile(file.id)}>
           <BoardIcon name="open" size={16} />
@@ -463,12 +465,10 @@ export default function BoardObject({
     </div>
   )
   return (
-    <foreignObject
+    <div
+      data-card=""
       data-board-item={item.id}
-      x={item.x}
-      y={item.y}
-      width={item.width}
-      height={item.height}
+      style={{position:"absolute",left:item.x,top:item.y,width:item.width,height:item.height}}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div
@@ -556,6 +556,8 @@ export default function BoardObject({
           <div className={styles.videoNode} onKeyDown={(e) => e.stopPropagation()}>
             <WhiteboardVideo key={file.id} file={file} />
           </div>
+        ) : file && ["pdf","text","audio","other"].includes(fileKind(file.mime,file.name)) ? (
+          <FilePreview key={file.blob} file={file} />
         ) : item.kind === "file" ? (
           file ? (
             <button
@@ -658,6 +660,29 @@ export default function BoardObject({
           </svg>
         </button>
       </div>
-    </foreignObject>
+    </div>
   )
+}
+
+function FilePreview({file}:{file:FileEntry}) {
+  const kind=fileKind(file.mime,file.name)
+  const url=useBlobUrl(kind==="audio"?file.blob:undefined)
+  const [data,setData]=useState<Uint8Array|null>()
+  useEffect(()=>{
+    if(kind==="audio") return
+    let live=true
+    getBlob(file.blob).then(async blob=>{
+      const bytes=await blob?.slice(0,kind==="pdf"?blob.size:kind==="text"?65536:256).arrayBuffer()
+      if(live)setData(bytes?new Uint8Array(bytes):null)
+    }).catch(()=>{if(live)setData(null)})
+    return ()=>{live=false}
+  },[file.blob,kind])
+  return <div className={styles.preview} onKeyDown={e=>e.stopPropagation()}>
+    {kind==="audio" && url ? <audio src={url} controls/> :
+      data===null || url===null && kind==="audio" ? "Unavailable on this device" :
+      !data ? "Loading..." :
+      kind==="pdf" ? <PdfView data={data} name={file.name}/> :
+      <pre>{kind==="text" ? new TextDecoder().decode(data) :
+        file.name+" - "+formatBytes(file.size)+"\n"+Array.from(data,byte=>byte.toString(16).padStart(2,"0")).join(" ")}</pre>}
+  </div>
 }

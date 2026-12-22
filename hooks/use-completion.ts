@@ -53,7 +53,7 @@ export function useCompletion(
     const atEnd =
       e.currentTarget.selectionStart === input.length &&
       e.currentTarget.selectionEnd === input.length
-    if (e.key === "Tab" && input.trim()) {
+    if ((e.key === "Tab" || e.code === "Tab" || e.keyCode === 9) && input.trim()) {
       const next = tabComplete(
         cycling ? cycle.base : input,
         completion,

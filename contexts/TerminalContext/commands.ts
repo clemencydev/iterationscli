@@ -246,7 +246,7 @@ export const WorkspaceCommands: Record<string, Command> = {
   log: local("log", "List restore points"),
   inbox: local("inbox", "List incoming proposals"),
   cd: local("cd", "Go to a view", [{ name: "view", descriprion: "<view>", values: VIEW_NAMES }]),
-  tab: local("tab", "Open a view", [{ name: "view", descriprion: "<view>", values: VIEW_NAMES }]),
+  tab: local("tab", "Open or switch tabs", [{ name: "view", descriprion: "<view>", values: [...VIEW_NAMES,"next","prev","close","new"] }]),
   vsplit: local("vsplit", "Split side by side (no view: ask what to open)", [
     { name: "view", descriprion: "[view]", values: VIEW_NAMES },
   ]),

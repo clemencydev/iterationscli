@@ -213,7 +213,7 @@ export default function ShellTerminal({
     // While a line is being typed Tab belongs to completion, even when there
     // is nothing to complete. On an empty line it moves focus as usual, so
     // the keyboard can always leave the terminal.
-    if (e.key === "Tab" && value && !e.ctrlKey && !e.altKey && !e.metaKey)
+    if ((e.key === "Tab" || e.code==="Tab" || e.keyCode===9) && value && !e.ctrlKey && !e.altKey && !e.metaKey)
       return e.preventDefault()
     const handled = () => {
       e.preventDefault()
@@ -399,13 +399,23 @@ export default function ShellTerminal({
                 if (search) setSearch(null)
                 onChange(e.target.value)
               }}
-              onKeyDown={keys}
+              onKeyDownCapture={e=>{
+                if(e.key==="Tab" || e.code==="Tab" || e.keyCode===9) {
+                  keys(e)
+                  if(e.defaultPrevented)e.stopPropagation()
+                }
+              }}
+              onKeyDown={e=>{if(e.key!=="Tab" && e.code!=="Tab" && e.keyCode!==9)keys(e)}}
               onScroll={(e) => {
                 if (paint.current)
                   paint.current.scrollLeft = e.currentTarget.scrollLeft
               }}
             />
           </div>
+          {!!menu.length && <button type="button" title="Complete command" onPointerDown={e=>e.preventDefault()} onClick={()=>{
+            inputRef.current?.focus()
+            inputRef.current?.dispatchEvent(new KeyboardEvent("keydown",{key:"Tab",code:"Tab",bubbles:true,cancelable:true}))
+          }}>Tab</button>}
         </form>
         {menu.length > 0 && (
           <div

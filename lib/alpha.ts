@@ -780,7 +780,8 @@ export function addWhiteboardObject(
   w: Workspace,
   kind: WhiteboardObject["kind"],
   text = "",
-  center?: { x: number; y: number }
+  center?: { x: number; y: number },
+  exact = false
 ): Workspace {
   const index = (w.objects ?? []).length
   const item: WhiteboardObject = {
@@ -818,7 +819,7 @@ export function addWhiteboardObject(
   if (kind === "text") item.fontSize = 18
   if (center) {
     // Cascade successive items so a new one never hides exactly behind the last.
-    const step = (index % 6) * 28
+    const step = exact ? 0 : (index % 6) * 28
     item.x = center.x - item.width / 2 + step
     item.y = center.y - item.height / 2 + step
   }
@@ -1008,6 +1009,8 @@ SHELL
   theme phosphor|amber|violet         Accent color only
   confetti [on|off|toggle|test]       Confetti when a ticket or anything reaches 100%
   shell auto|powershell|bash|zsh      Change how this terminal looks
+  tab <view> / tab new <view> / tab next / tab prev / tab close [view]
+  Use a unique quoted task title or board item name in place of an ID.
   history · pwd · whoami · clear (cls) · exit · help
 KEYS
   Tab        complete (again to cycle, Shift+Tab back) · → accepts the suggestion
@@ -1050,6 +1053,7 @@ export const THEMES: Record<string, string> = {
 }
 /** Other names people use for the views, e.g. `vsplit whiteboard`. */
 const VIEW_ALIASES: Record<string, View> = {
+  video: "annotate",
   term: "terminal",
   shell: "terminal",
   tasks: "board",
@@ -1076,7 +1080,7 @@ const VIEW_ALIASES: Record<string, View> = {
 }
 /** The view a word names, or undefined. */
 export function resolveView(word: string | undefined): View | undefined {
-  const key = word?.toLowerCase() ?? ""
+  const key = word?.toLowerCase().replace(/\s+/g, "") ?? ""
   if (VIEWS.includes(key as View)) return key as View
   return Object.hasOwn(VIEW_ALIASES, key) ? VIEW_ALIASES[key] : undefined
 }
@@ -1228,10 +1232,17 @@ export function execute(
   const resolve = <T extends { id: string }>(items: T[], prefix: string) => {
     const exact = items.find((t) => t.id === prefix)
     if (exact) return exact
-    const matches = items.filter((t) => prefix && t.id.startsWith(prefix))
+    const named = items.filter(t => {
+      const item = t as T & {title?:string;name?:string;text?:string;message?:string;fileId?:string;taskId?:string}
+      return prefix && [item.title,item.name,item.text,item.message,
+        item.fileId && w.files?.find(f=>f.id===item.fileId)?.name,
+        item.taskId && w.tasks.find(task=>task.id===item.taskId)?.title
+      ].some(name=>name?.toLowerCase()===prefix.toLowerCase())
+    })
+    const matches = named.length ? named : items.filter((t) => prefix && t.id.startsWith(prefix))
     if (matches.length !== 1)
       throw new Error(
-        "Use an existing, unambiguous ID. See the relevant tab for IDs."
+        "Use an existing, unambiguous ID or quoted name. See the relevant tab for IDs."
       )
     return matches[0]
   }
@@ -1386,8 +1397,11 @@ export function execute(
   if (verb === "help" || verb === "man" || verb === "?") return result(w, HELP)
   if (verb === "clear" || verb === "cls")
     return { ...result(w, ""), clear: true }
-  if (verb === "tab" && resolveView(sub))
-    return { ...result(w, `Opened ${resolveView(sub)}.`), view: resolveView(sub) }
+  if (verb === "tab") {
+    const view = resolveView((sub === "new" ? args : tokens.slice(1)).join(" "))
+    if (!view) throw new Error(`Use tab <view>. Views: ${VIEWS.join(" ")}.`)
+    return { ...result(w, `Opened ${view}.`), view }
+  }
   if (verb === "cd") {
     // Views are the directories of this shell; the terminal is home.
     const target =

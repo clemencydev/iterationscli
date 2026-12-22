@@ -159,6 +159,7 @@ export function PaneTree<V extends string>({
         key={pane.id}
         className={styles.frame}
         data-pane={pane.id}
+        data-scope={pane.view ?? undefined}
         data-focused={multi && focused ? "" : undefined}
         tabIndex={-1}
         onPointerDownCapture={() => onFocus(pane.id)}

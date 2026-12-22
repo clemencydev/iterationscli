@@ -1431,10 +1431,10 @@ function MediaStage({
           <video
             key={activeSource.start}
             ref={media as RefObject<HTMLVideoElement | null>}
-            src={sourceUrl ?? undefined}
+            src={sourceUrl ? (edit ? sourceUrl : sourceUrl + "#t=0.001") : undefined}
             playsInline
             muted={muted}
-            preload="metadata"
+            preload={edit ? "metadata" : "auto"}
             onClick={toggle}
             onLoadedMetadata={(e) => {
               const element = e.currentTarget
@@ -1528,10 +1528,10 @@ function MediaStage({
   if (!edit) {
     const position = finished ? kept : toRecord(time, segments) ?? 0
     return (
-      <div className={styles.whiteboardPlayer} role="group" aria-label={file.name}>
+      <div data-scope="annotate" tabIndex={-1} className={styles.whiteboardPlayer} role="group" aria-label={file.name}>
         {stage}
         <div className={styles.whiteboardTransport}>
-          <button type="button" onClick={toggle} disabled={!kept || !sourceUrl || failed}
+          <button type="button" data-primary="" onClick={toggle} disabled={!kept || !sourceUrl || failed}
             aria-label={playing ? "Pause video" : "Play video"}>
             {playing ? "❚❚" : "▶"}
           </button>
@@ -1700,7 +1700,7 @@ function MediaStage({
         <button
           onClick={toggle}
           aria-label={playing ? "Pause" : "Play"}
-          title="Play or pause (Space)"
+          data-primary="" title="Play or pause (Space)"
         >
           {playing ? "❚❚" : "▶"}
         </button>

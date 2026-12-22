@@ -88,6 +88,7 @@ export default function Whiteboard({
   onObjectChange,
   onObjectDelete,
   onObjectAdd,
+  onFileDrop,
   onBoardTask,
   onTaskChange,
   onLinkTicket,
@@ -127,7 +128,8 @@ export default function Whiteboard({
   onImportVideo: (file: File) => Promise<void>
   onObjectChange: (id: string, patch: Partial<WhiteboardObject>) => void
   onObjectDelete: (id: string) => void
-  onObjectAdd: (kind: WhiteboardObject["kind"]) => void
+  onFileDrop: (id:string, at:{x:number;y:number}) => void
+  onObjectAdd: (kind: WhiteboardObject["kind"], at?:{x:number;y:number}) => void
   onBoardTask: (title: string, column: string) => void
   onTaskChange: (id: string, patch: Partial<Task>) => void
   onLinkTicket: (objectId: string) => void
@@ -158,11 +160,6 @@ export default function Whiteboard({
   const erasedRef = useRef(new Set<string>())
   const [comment, setComment] = useState("")
   const preview = moveItems(objects, strokes, chosen, offset.dx, offset.dy)
-  // Paint arrows above the cards so connected ends can be grabbed at card edges.
-  const paintedObjects = [
-    ...preview.objects.filter((item) => item.kind !== "arrow"),
-    ...preview.objects.filter((item) => item.kind === "arrow"),
-  ]
   const selectedBounds = selectionBox(preview.objects, preview.strokes, chosen)
   const selectedItems = [
     ...objects.filter((o) => chosen.objects.includes(o.id)),
@@ -172,7 +169,7 @@ export default function Whiteboard({
   const [draft, setDraft] = useState<[number, number][]>([])
   const [notesOpen, setNotesOpen] = useState(false)
   const [selection, setSelection] = useState("")
-  const svg = useRef<SVGSVGElement>(null)
+  const surfaceRef = useRef<HTMLDivElement>(null)
   const focusedRequest = useRef<number | null>(null)
   useEffect(() => {
     if (!focusItem || focusedRequest.current === focusItem.request) return
@@ -187,7 +184,7 @@ export default function Whiteboard({
           .map((s) => s.id),
       }
       const box = selectionBox(objects, strokes, selected),
-        rect = svg.current?.getBoundingClientRect()
+        rect = surfaceRef.current?.getBoundingClientRect()
       if (!box || !rect) return
       focusedRequest.current = focusItem.request
       const zoom = Math.max(
@@ -209,12 +206,12 @@ export default function Whiteboard({
     return () => cancelAnimationFrame(frame)
   }, [focusItem, objects, strokes, setCamera])
   useEffect(() => {
-    if (!svg.current) return
+    if (!surfaceRef.current) return
     const observer = new ResizeObserver((entries) => {
       const { width, height } = entries[0].contentRect
       onSize({ width, height })
     })
-    observer.observe(svg.current)
+    observer.observe(surfaceRef.current)
     return () => observer.disconnect()
   }, [onSize])
   const gesture = useRef<{
@@ -227,13 +224,13 @@ export default function Whiteboard({
   } | null>(null)
 
   useEffect(() => {
-    const surface = svg.current
+    const surface = surfaceRef.current
     if (!surface) return
     const wheel = (event: WheelEvent) => {
       // Text and board contents retain their own scrolling.
       if (
         event.target instanceof Element &&
-        event.target.closest("foreignObject")
+        event.target.closest("foreignObject,[data-card]")
       )
         return
       event.preventDefault()
@@ -260,7 +257,7 @@ export default function Whiteboard({
     return () => surface.removeEventListener("wheel", wheel)
   }, [setCamera])
 
-  function point(e: PointerEvent<SVGSVGElement>): [number, number] {
+  function point(e: Pick<PointerEvent<HTMLDivElement>, "currentTarget" | "clientX" | "clientY">): [number, number] {
     const rect = e.currentTarget.getBoundingClientRect()
     return [
       (e.clientX - rect.left - camera.x) / camera.zoom,
@@ -268,7 +265,7 @@ export default function Whiteboard({
     ]
   }
   function zoomTo(value: number) {
-    const rect = svg.current?.getBoundingClientRect()
+    const rect = surfaceRef.current?.getBoundingClientRect()
     if (!rect) return
     const zoom = Math.min(4, Math.max(0.1, value))
     setCamera((c) => ({
@@ -278,7 +275,7 @@ export default function Whiteboard({
     }))
   }
   function fit() {
-    const rect = svg.current?.getBoundingClientRect()
+    const rect = surfaceRef.current?.getBoundingClientRect()
     if (!rect || (!strokes.length && !objects.length)) {
       setCamera({ x: 0, y: 0, zoom: 1 })
       return
@@ -350,7 +347,7 @@ export default function Whiteboard({
     setChosen({ objects: [id], strokes: [] })
     setTool("select")
     const item = objects.find((o) => o.id === id)
-    const rect = svg.current?.getBoundingClientRect()
+    const rect = surfaceRef.current?.getBoundingClientRect()
     if (!item || !rect) return
     const box = objectBox(item, objects)
     const x = (box.x + box.width / 2) * camera.zoom + camera.x
@@ -383,6 +380,28 @@ export default function Whiteboard({
     </button>
   )
 
+  const renderObject = (item: WhiteboardObject) => (
+            <BoardObject
+              key={item.id}
+              selected={chosen.objects.includes(item.id)}
+              item={resolveArrow(item, preview.objects)}
+              zoom={camera.zoom}
+              tasks={tasks}
+              columns={columns}
+              onChange={(patch) => onObjectChange(item.id, patch)}
+              onDelete={() => onObjectDelete(item.id)}
+              onTask={onBoardTask}
+              onTaskChange={onTaskChange}
+              findTarget={(at, exclude) =>
+                objectAt(objects, at, exclude, 12 / camera.zoom)
+              }
+              onConnectHover={setConnectTarget}
+              onLinkTicket={() => onLinkTicket(item.id)}
+              onOpenTask={onOpenTask}
+              files={files}
+              onOpenFile={onOpenFile}
+            />
+  )
   return (
     <section
       className={styles.whiteboard}
@@ -416,7 +435,7 @@ export default function Whiteboard({
         const direction = ARROW_KEYS[e.key]
         if (direction) {
           e.preventDefault()
-          const rect = svg.current?.getBoundingClientRect()
+          const rect = surfaceRef.current?.getBoundingClientRect()
           const next = neighbour(objects, single?.id, direction, {
             x: ((rect?.width ?? 0) / 2 - camera.x) / camera.zoom,
             y: ((rect?.height ?? 0) / 2 - camera.y) / camera.zoom,
@@ -433,8 +452,17 @@ export default function Whiteboard({
         }
       }}
     >
-      <svg
-        ref={svg}
+      <div
+        onDragOver={e => {if(e.dataTransfer.types.includes("application/x-iterations-file")) e.preventDefault()}}
+        onDrop={e => {
+          const id=e.dataTransfer.getData("application/x-iterations-file")
+          if(!id)return
+          e.preventDefault()
+          e.stopPropagation()
+          const [x,y]=point(e)
+          onFileDrop(id,{x,y})
+        }}
+        ref={surfaceRef}
         tabIndex={0}
         data-keys
         className={styles.surface}
@@ -472,7 +500,7 @@ export default function Whiteboard({
             if (middleStroke && !chosen.strokes.includes(middleStroke))
               setChosen({ strokes: [middleStroke], objects: [] })
           }
-          if (e.button !== 1 && !moving && target.closest("foreignObject"))
+          if (e.button !== 1 && !moving && target.closest("foreignObject,[data-card]"))
             return
           e.preventDefault()
           e.stopPropagation()
@@ -589,6 +617,7 @@ export default function Whiteboard({
           setErased([])
         }}
       >
+        <svg width="100%" height="100%">
         <g
           transform={`translate(${camera.x} ${camera.y}) scale(${camera.zoom})`}
         >
@@ -614,28 +643,13 @@ export default function Whiteboard({
             strokeLinecap="round"
             strokeLinejoin="round"
           />
-          {paintedObjects.map((item) => (
-            <BoardObject
-              key={item.id}
-              selected={chosen.objects.includes(item.id)}
-              item={resolveArrow(item, preview.objects)}
-              zoom={camera.zoom}
-              tasks={tasks}
-              columns={columns}
-              onChange={(patch) => onObjectChange(item.id, patch)}
-              onDelete={() => onObjectDelete(item.id)}
-              onTask={onBoardTask}
-              onTaskChange={onTaskChange}
-              findTarget={(at, exclude) =>
-                objectAt(objects, at, exclude, 12 / camera.zoom)
-              }
-              onConnectHover={setConnectTarget}
-              onLinkTicket={() => onLinkTicket(item.id)}
-              onOpenTask={onOpenTask}
-              files={files}
-              onOpenFile={onOpenFile}
-            />
-          ))}
+        </g></svg>
+        <div className={styles.world} style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }}>
+          {preview.objects.filter(item => item.kind !== "arrow").map(renderObject)}
+        </div>
+        <svg className={styles.overlay}>
+          <g transform={`translate(${camera.x} ${camera.y}) scale(${camera.zoom})`}>
+          {preview.objects.filter(item => item.kind === "arrow").map(renderObject)}
           {selectedBounds && !marquee && tool === "select" && (
             <rect
               data-selection-move="true"
@@ -704,6 +718,7 @@ export default function Whiteboard({
           )}
         </g>
       </svg>
+      </div>
       <div
         className={`${styles.hud} ${styles.tools}`}
         role="toolbar"
@@ -761,9 +776,23 @@ export default function Whiteboard({
         {CREATE.map(([kind, label, title]) => (
           <button
             key={kind}
+            data-primary={kind==="sticky"?"":undefined}
             title={title}
             aria-label={title}
-            onClick={() => onObjectAdd(kind)}
+            style={{touchAction:"none"}}
+            onPointerDown={e => {
+              if(e.button===0)e.currentTarget.setPointerCapture(e.pointerId)
+            }}
+            onPointerUp={e => {
+              const surface=surfaceRef.current
+              if(!surface || !e.currentTarget.hasPointerCapture(e.pointerId))return
+              const rect=surface.getBoundingClientRect()
+              if(surface.contains(document.elementFromPoint(e.clientX,e.clientY)))
+                onObjectAdd(kind,{x:(e.clientX-rect.left-camera.x)/camera.zoom,y:(e.clientY-rect.top-camera.y)/camera.zoom})
+            }}
+            onClick={e => {
+              if(!e.detail || e.currentTarget.contains(document.elementFromPoint(e.clientX,e.clientY)))onObjectAdd(kind)
+            }}
           >
             <BoardIcon name={kind} />
             <span>{label}</span>

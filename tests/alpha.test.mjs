@@ -2,6 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {
   initialWorkspace,
+  addWhiteboardObject,
   execute,
   addTask,
   updateTask,
@@ -142,4 +143,22 @@ test("empty titles and invalid commands fail without changing state", () => {
   assert.throws(() => execute(w, "column new Backlog"), /new, nonempty/)
   assert.throws(() => execute(w, "theme missing"), /Unknown/)
   assert.equal(w.tasks.length, 0)
+})
+
+test("terminal accepts unique titles and rejects ambiguous names", () => {
+  const w = addTask(initialWorkspace(), "Review changes")
+  assert.equal(execute(w, 'task open "review changes"').ticket, w.tasks[0].id)
+  const duplicate = addTask(w, "Review changes")
+  assert.throws(() => execute(duplicate, 'task done "Review changes"'), /unambiguous/)
+  assert.equal(execute(w, "tab new task board").view, "board")
+  assert.equal(execute(w, "tab video").view, "annotate")
+})
+
+test("toolbar drops center on world coordinates without a cascade offset", () => {
+  const w = addWhiteboardObject(initialWorkspace(), "sticky", "first")
+  const next = addWhiteboardObject(w, "sticky", "second", {x:-50,y:100}, true)
+  const item = next.objects.at(-1)
+  assert.equal(item.x + item.width / 2, -50)
+  assert.equal(item.y + item.height / 2, 100)
+  assert.equal(execute(next, 'link "first" "second"').workspace.objects.at(-1).kind, "arrow")
 })

@@ -997,6 +997,7 @@ function DocumentView({
             className={styles.primary}
             disabled={!loaded}
             onClick={() => void compile()}
+            data-primary=""
             title="Compile (Ctrl+Enter or Ctrl+S in the editor)"
           >
             Compile

@@ -15,6 +15,7 @@ import {
   addTask,
   addWhiteboardObject,
   resolveArrow,
+  resolveView,
   deleteLabel,
   deleteTask,
   deleteColumn,
@@ -146,6 +147,11 @@ import {
 } from "@/lib/shell"
 
 const STORAGE = "iterationscli.alpha.v1"
+const actions = {
+  terminal:"Clear terminal", board:"Focus new task", ticket:"Focus ticket title",
+  whiteboard:"Add sticky note", annotate:"Play or pause media", latex:"Compile document"
+}
+const shortcutStorage = "iterations.focus-shortcuts.v1"
 const names: Record<View, string> = {
   terminal: "Terminal",
   board: "Task board",
@@ -197,6 +203,13 @@ export default function Workspace() {
   useEffect(() => {
     live.current = w
   })
+  const [bindings,setBindings] = useState<Record<string,string>>({})
+  useEffect(()=>{
+    try {
+      const saved=JSON.parse(localStorage.getItem(shortcutStorage)??"{}")
+      if(saved && typeof saved==="object")setBindings(saved)
+    } catch { /* Defaults remain available without storage. */ }
+  },[])
   const [ready, setReady] = useState(false)
   // The site theme: a terminal color scheme for the whole website.
   const [scheme, chooseScheme] = useSiteScheme()
@@ -470,6 +483,7 @@ export default function Workspace() {
         !!event.target.closest(
           "input,textarea,select,[contenteditable=true],[role=textbox]"
         )
+      if (event.target instanceof Element && event.target.closest("[data-scope=annotate],[data-scope=latex],[data-scope=ticket]") && !event.ctrlKey && event.key !== "Escape") return
       if (!typing && !event.ctrlKey && event.key.toLowerCase() === "m") {
         event.preventDefault()
         setTerminalMode((mode) =>
@@ -621,13 +635,21 @@ export default function Workspace() {
   const closeTab = (tab: View) => {
     const index = tabs.indexOf(tab)
     const rest = tabs.filter((t) => t !== tab)
-    if (!rest.length) return
+    if (!rest.length) {
+      const fallback = tab==="terminal" ? "board" : "terminal"
+      setTabs([fallback])
+      setLayout(setPaneView(layout,focused.id,fallback))
+      focusPane(focused.id)
+      return
+    }
     setTabs(rest)
     const shown = findView(layout, tab)
     if (!shown) return
     // With other panes around the pane goes; the last pane shows another tab.
-    if (!closePaneById(shown.id))
+    if (!closePaneById(shown.id)) {
       setLayout(setPaneView(layout, shown.id, rest[Math.max(0, index - 1)]))
+      focusPane(shown.id)
+    }
   }
   /** What a draggable view (sidebar entry, tab) needs to be dropped on a pane. */
   const dragProps = (dragged: View) => ({
@@ -797,10 +819,10 @@ export default function Workspace() {
     }
   }
   /** Puts a file on the whiteboard, sized to the picture when it is one. */
-  const placeOnWhiteboard = (fileId: string) =>
+  const placeOnWhiteboard = (fileId: string, at?: {x:number;y:number}) =>
     change((current) => {
       const file = (current.files ?? []).find((f) => f.id === fileId)
-      const added = addWhiteboardObject(current, "file", "", boardCenter())
+      const added = addWhiteboardObject(current, "file", "", at ?? boardCenter(), !!at)
       const ratio =
         file?.width && file.height ? file.height / file.width : undefined
       return {
@@ -861,7 +883,7 @@ export default function Workspace() {
           focusPane(nextLeaf(layout, focused.id, event.shiftKey ? -1 : 1).id)
           return true
         }
-        if (typing || mod || event.shiftKey) return false
+        if (typing || mod || event.shiftKey || target?.closest?.("[data-scope=annotate],[data-scope=latex],[data-scope=ticket]")) return false
         if (key === "v" || key === "h") {
           event.preventDefault()
           splitWith(key === "v" ? "row" : "column", null)
@@ -876,6 +898,37 @@ export default function Workspace() {
       },
     }
   })
+  useEffect(()=>{
+    function shortcut(e:KeyboardEvent){
+      if(!ready || !e.ctrlKey || e.metaKey || e.altKey || e.isComposing || !(e.target instanceof Element))return
+      const key=e.key.toLowerCase()
+      const scope=e.target.closest<HTMLElement>("[data-scope]")
+      const name=e.target.id==="workspace-popup-command"?"terminal":scope?.dataset.scope
+      const cycle=!e.shiftKey && (key==="[" || key==="]")
+      const close=e.shiftKey && key==="x"
+      if(cycle || close){
+        e.preventDefault()
+        e.stopPropagation()
+        if(e.repeat)return
+        if(terminalOpen)setTerminalOpen(false)
+        if(close){
+          if(e.target.id!=="workspace-popup-command")closeTab(view)
+        } else open(tabs[(tabs.indexOf(view)+tabs.length+(key==="]"?1:-1))%tabs.length])
+        return
+      }
+      if(!e.shiftKey || !name || !Object.hasOwn(actions,name) || key!==(bindings[name]??"k"))return
+      const control=Array.from(scope?.querySelectorAll<HTMLElement>("[data-primary]")??[]).find(el=>el.closest("[data-scope]")===scope)
+      if(name!=="terminal" && !control)return
+      e.preventDefault()
+      e.stopPropagation()
+      if(e.repeat)return
+      if(name==="terminal")setLog([])
+      else if(control instanceof HTMLInputElement)control.focus()
+      else control?.click()
+    }
+    window.addEventListener("keydown",shortcut,true)
+    return ()=>window.removeEventListener("keydown",shortcut,true)
+  })
   const completed = w.tasks.filter((t) => t.done).length
   const pending = w.tasks.filter((t) => t.done && t.submission === "pending")
   const task = w.tasks.find((t) => t.id === selected)
@@ -888,10 +941,10 @@ export default function Workspace() {
   // prefixes the commands accept.
   const sources = useMemo<Sources>(
     () => ({
-      task: w.tasks.map((t) => ({
+      task: [...w.tasks.map(t=>t.title), ...w.tasks.map((t) => ({
         value: t.id.slice(0, 8),
         description: t.title,
-      })),
+      }))],
       column: w.columns,
       label: w.labels.map((l) => l.name),
       checkpoint: [...w.commits].reverse().map((c) => ({
@@ -900,12 +953,12 @@ export default function Workspace() {
       })),
       proposal: w.proposals.map((p) => ({ value: p.id, description: p.title })),
       // What `link` can connect, each with enough words to tell them apart.
-      object: w.objects
+      object: [...w.objects.filter(o=>o.kind!=="arrow" && o.text).map(o=>o.text), ...w.objects
         .filter((o) => o.kind !== "arrow")
         .map((o) => ({
           value: o.id.slice(0, 8),
           description: describeObject(o, w),
-        })),
+        }))],
       arrow: w.objects
         .filter((o) => o.kind === "arrow")
         .map((o) => ({
@@ -916,10 +969,10 @@ export default function Workspace() {
         value: g.id.slice(0, 8),
         description: `${g.name} (${g.strokes.length} strokes)`,
       })),
-      file: (w.files ?? []).map((f) => ({
+      file: [...(w.files??[]).map(f=>f.name), ...(w.files ?? []).map((f) => ({
         value: f.id.slice(0, 8),
         description: f.name,
-      })),
+      }))],
       folder: (w.folders ?? []).map((f) => ({
         value: folderName(w, f),
         description: folderPath(w, f.id),
@@ -1017,6 +1070,17 @@ export default function Workspace() {
         )
       }
       setCommands((prev) => remember(prev, input))
+      const navigation = /^tab\s+(next|prev|close)(?:\s+(.+))?$/i.exec(input)
+      if(navigation){
+        const action=navigation[1].toLowerCase()
+        const target=navigation[2]?resolveView(navigation[2].replace(/^"|"$/g,"")):view
+        if(action==="close"){
+          if(!target || !tabs.includes(target))return say("Choose an open tab.")
+          closeTab(target)
+        } else open(tabs[(tabs.indexOf(view)+tabs.length+(action==="next"?1:-1))%tabs.length])
+        setTerminalOpen(false)
+        return print(echo)
+      }
       const own = builtin(input, {
         ...promptContext,
         flavor: shell,
@@ -1024,11 +1088,9 @@ export default function Workspace() {
         history: commands,
       })
       if (own?.exit) {
-        if (!terminalOpen)
-          return say(
-            "This is the workspace's own terminal, so there is nothing to exit to. Ctrl+Y opens a terminal window you can close."
-          )
-        setTerminalOpen(false)
+        if (terminalOpen) {setTerminalOpen(false); focusPane(focused.id)}
+        else closeTab("terminal")
+        setCwd(null)
         return print(echo)
       }
       if (own?.shell) {
@@ -1091,7 +1153,10 @@ export default function Workspace() {
         if (here && !/^tab\b/i.test(input)) {
           if (!findView(layout, result.view))
             splitWith("row", result.view, { keepFocus: true })
-        } else open(result.view)
+        } else {
+          if (/^tab\b/i.test(input)) setTerminalOpen(false)
+          open(result.view)
+        }
       }
       if (result.go) {
         if (result.go === "terminal") setCwd(null)
@@ -1324,7 +1389,7 @@ export default function Workspace() {
 
   function ticket(task: Task, close: () => void, pane = false) {
     return (
-      <div className={`${styles.ticketPanel} ${pane ? styles.ticketPane : ""}`}>
+      <div data-scope="ticket" className={`${styles.ticketPanel} ${pane ? styles.ticketPane : ""}`}>
         <div className={styles.ticketHead}>
           <div>
             <p className={styles.eyebrow}>TICKET</p>
@@ -1342,7 +1407,7 @@ export default function Workspace() {
         <label className={styles.field}>
           Title
           <input
-            value={task.title}
+            data-primary="" value={task.title}
             onChange={(e) =>
               change((w) => updateTask(w, task.id, { title: e.target.value }))
             }
@@ -1957,7 +2022,7 @@ export default function Workspace() {
                   <input
                     name="title"
                     required
-                    aria-label={`New task title in ${column}`}
+                    data-primary="" aria-label={`New task title in ${column}`}
                     placeholder="What needs doing?"
                   />
                   <button className={styles.primary} aria-label={`Add task to ${column}`}>+ Add task</button>
@@ -2234,8 +2299,9 @@ export default function Workspace() {
             "Object deleted. Undo in History."
           )
         }
-        onObjectAdd={(kind) =>
-          change((w) => addWhiteboardObject(w, kind, "", boardCenter()))
+        onFileDrop={placeOnWhiteboard}
+        onObjectAdd={(kind,at) =>
+          change((w) => addWhiteboardObject(w, kind, "", at ?? boardCenter(), !!at))
         }
         onLinkTicket={(id) =>
           change(
@@ -2622,6 +2688,23 @@ export default function Workspace() {
       <section className={styles.view}>
         <p className={styles.eyebrow}>MAKE YOURSELF AT HOME</p>
         <h1>Customize your space</h1>
+        <div className={styles.panel}>
+          <h2>Keyboard shortcuts</h2>
+          <p>Ctrl+[ and Ctrl+] cycle tabs. Ctrl+Shift+X closes the focused tab. F6 cycles panes.</p>
+          <p>Choose a Ctrl+Shift shortcut for each focused tool on this device.</p>
+          {Object.entries(actions).map(([name,label])=>(
+            <label key={name} className={styles.fieldRow}>{label}
+              <select value={bindings[name]??"k"} onChange={e=>{
+                const next={...bindings,[name]:e.target.value}
+                setBindings(next)
+                try {localStorage.setItem(shortcutStorage,JSON.stringify(next))}catch{/* Session only */}
+              }}>
+                <option value="">Off</option>
+                {Array.from("abcdefgijklnopqrstuvw").map(k=><option key={k} value={k}>Ctrl+Shift+{k.toUpperCase()}</option>)}
+              </select>
+            </label>
+          ))}
+        </div>
         <div className={styles.panel}>
           <h2>Site theme</h2>
           <p className={styles.muted}>
@@ -3113,7 +3196,7 @@ export default function Workspace() {
             <div
               key={v}
               className={`${styles.tab} ${view === v ? styles.activeTab : ""}`}
-              title="Drag onto a pane to split"
+              title="Ctrl+] next tab, Ctrl+[ previous tab. Drag onto a pane to split."
               {...dragProps(v)}
             >
               <button
@@ -3127,7 +3210,7 @@ export default function Workspace() {
                 <button
                   className={styles.tabClose}
                   aria-label={`Close ${names[v]} tab`}
-                  title="Close tab"
+                  title="Close tab (Ctrl+Shift+X)"
                   onClick={() => closeTab(v)}
                 >
                   ×
