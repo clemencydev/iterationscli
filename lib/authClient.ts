@@ -41,7 +41,6 @@ class AuthClient {
         return {}
       }else{
         const body = await res.json() as { message: string };
-        console.log("Could not sign user in:", body.message)
         return { error: body.message }
       }
     }catch(error){
@@ -66,15 +65,15 @@ class AuthClient {
 
   async GetUser(): Promise<{ user?: User; error?: string }>{
     try{
-      // TODO: call the backend and retrieve the users session data
       const res = await fetch("/api/auth/authenticate", {
         method: "GET",
         credentials: "include"
       })
       
       if(res.ok){
-        const body = (await res.json()) as { username: string }
-        return { user: { username: body.username } };
+        // No username means nobody is signed in, which is not an error.
+        const body = (await res.json()) as { username: string | null }
+        return body.username ? { user: { username: body.username } } : {};
       }else{
         const body = (await res.json()) as { message: string };
         return { error: body.message }

@@ -1,8 +1,10 @@
+import { HELP_SECTIONS } from "@/lib/alpha";
 import { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { LoginHandler, LogoutHandler, RegisterHandler, SettingHandler } from "./handlers/auth/handlers";
 import { TerminalContextValue } from "@/types/terminal";
 import { Dispatch, SetStateAction } from "react";
 import { SCHEMES } from "@/lib/themes";
+import { NEED_KINDS } from "@/lib/features";
 
 export type CommandName =
   | "workspace"
@@ -84,7 +86,7 @@ export const Commands: Record<CommandName, Command> = {
 
 // The alpha workspace terminal (lib/alpha.ts `execute`) described in the same
 // shape, so lib/completion.ts can complete commands, subcommands and arguments.
-const VIEW_NAMES = ["terminal", "board", "whiteboard", "features", "scene", "assets", "balance", "files", "annotate", "latex", "stats", "inbox", "history", "settings"];
+const VIEW_NAMES = ["terminal", "board", "whiteboard", "features", "scene", "assets", "tables", "files", "annotate", "latex", "stats", "inbox", "history", "settings"];
 const THEME_NAMES = ["list", "default", ...SCHEMES.map((scheme) => scheme.id), "phosphor", "amber", "violet"];
 const text = (name: string): CommandArguement => ({ name, descriprion: `"${name}"` });
 const task: CommandArguement = { name: "task-id", descriprion: "<task-id>", source: "task" };
@@ -109,23 +111,29 @@ const group = (name: string, usage: string, commands: Command[]): Command => ({
 });
 
 export const WorkspaceCommands: Record<string, Command> = {
+  project: group("project", "Set up a project", [
+    local("new", "Folders, labels, a feature map and a document to plan in", [
+      text("name"),
+      { name: "kind", descriprion: "[general|app|2d|3d]", values: ["general", "app", "2d", "3d"] },
+    ]),
+  ]),
   game: group("game", "Set up a game", [
-    local("new", "Folders, labels, a feature map, a design document and a balance table", [
+    local("new", "A project set up for a game, with a table of enemies", [
       text("name"),
       { name: "kind", descriprion: "[2d|3d]", values: ["2d", "3d"] },
     ]),
   ]),
-  feature: group("feature", "The feature map: what the game will have", [
+  feature: group("feature", "The feature map: what the project is made of", [
     local("list", "Every feature in build order, with what is in its way"),
-    local("next", "What can be built now, and what is waiting"),
+    local("next", "What can be started now, and what is waiting"),
     local("new", "Put a feature on the map", [text("name")]),
     local("show", "Print a feature", [feature]),
     local("after", "Say a feature needs another one first", [feature, feature]),
     local("free", "Say it no longer needs the other one", [feature, feature]),
     local("ticket", "Add a new or existing ticket to a feature", [feature, text("title or ticket ID")]),
-    local("need", "Say which asset a feature needs", [
+    local("need", "Say which file a feature needs", [
       feature,
-      { name: "kind", descriprion: "<kind>", values: ["model", "animation", "sprite", "texture", "sound", "other"] },
+      { name: "kind", descriprion: "<kind>", values: NEED_KINDS },
       text("what it is"),
     ]),
     local("fill", "Fill a need with a file", [feature, text("what it is"), file]),
@@ -162,7 +170,7 @@ export const WorkspaceCommands: Record<string, Command> = {
     ]),
     local("delete", "Delete a scene", [scene]),
   ]),
-  balance: group("balance", "Tables of the numbers a game is tuned with", [
+  table: group("table", "Tables of numbers: prices, stats, a budget", [
     local("list", "List tables"),
     local("new", "Start a table", [text("name")]),
     local("show", "Print a table with its formulas worked out", [table]),
@@ -351,5 +359,7 @@ export const WorkspaceCommands: Record<string, Command> = {
   clear: local("clear", "Clear the terminal output"),
   cls: local("cls", "Clear the terminal output"),
   exit: local("exit", "Close the terminal window"),
-  help: local("help", "List every command"),
+  help: local("help", "List the help sections, or print one", [
+    { name: "section", descriprion: "[section]", values: [...Object.keys(HELP_SECTIONS), "all"] },
+  ]),
 };

@@ -1,11 +1,14 @@
-// The feature map: a game's features as nodes, each knowing the tickets it
-// takes, the assets it needs and the features that have to come first. From
+// The feature map: the parts of a project as nodes, each knowing the tickets it
+// takes, the files it needs and the features that have to come first. From
 // those it works out what is blocked, what is ready and what to build next.
 // Pure, so it runs under `node --test`.
 import type { Task, Workspace } from "./alpha.ts"
 import { bar, taskProgress } from "./progress.ts"
 
 export type NeedKind =
+  | "image"
+  | "video"
+  | "document"
   | "model"
   | "animation"
   | "sprite"
@@ -13,6 +16,9 @@ export type NeedKind =
   | "sound"
   | "other"
 export const NEED_KINDS: NeedKind[] = [
+  "image",
+  "video",
+  "document",
   "model",
   "animation",
   "sprite",
@@ -20,7 +26,7 @@ export const NEED_KINDS: NeedKind[] = [
   "sound",
   "other",
 ]
-/** An asset a feature cannot ship without. It is in place once a file fills it. */
+/** A file a feature cannot be finished without. It is in place once a file fills it. */
 export type AssetNeed = {
   id: string
   kind: NeedKind
@@ -30,7 +36,7 @@ export type AssetNeed = {
 export type Feature = {
   id: string
   name: string
-  /** What the player gets, in a sentence or two. */
+  /** What it is, in a sentence or two. */
   summary?: string
   x: number
   y: number
@@ -45,8 +51,8 @@ export type FeatureState = "idea" | "blocked" | "ready" | "building" | "done"
 export const STATE_NAMES: Record<FeatureState, string> = {
   idea: "Idea",
   blocked: "Blocked",
-  ready: "Ready to build",
-  building: "Building",
+  ready: "Ready to start",
+  building: "In progress",
   done: "Done",
 }
 /** Size of a node on the map, and the room auto-arrange leaves around it. */
@@ -312,7 +318,7 @@ export function updateNeed(
 ): Workspace {
   const feature = all(w).find((f) => f.id === id)
   if (!feature?.assets.some((need) => need.id === needId))
-    throw new Error("That asset is not on the feature.")
+    throw new Error("That file is not on the feature's list.")
   return updateFeature(w, id, {
     assets: feature.assets.flatMap((need) => {
       if (need.id !== needId) return [need]
@@ -392,7 +398,7 @@ export function featuresText(w: MapData) {
         ].join("\n")
       })
       .join("\n") ||
-    'No features yet. Try feature new "Dash", or game new "My game".'
+    'No features yet. Try feature new "Home page", or project new "My project".'
   )
 }
 

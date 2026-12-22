@@ -46,7 +46,12 @@ import {
   folderPath,
   formatBytes,
 } from "./files.ts"
-import { startGame } from "./game-template.ts"
+import {
+  isGame,
+  PROJECT_KINDS,
+  startProject,
+  type ProjectKind,
+} from "./project-template.ts"
 import {
   addScene,
   addSceneObject,
@@ -77,7 +82,7 @@ export function featureText(w: Workspace, feature: Feature) {
     ...tasks.map(
       (t) => `    ${shortId(t.id)}  [${t.done ? "x" : " "}] ${t.title}`
     ),
-    `  Assets     ${feature.assets.length || "none"}`,
+    `  Files      ${feature.assets.length || "none"}`,
     ...feature.assets.map((need) => {
       const file = needFile(w, need)
       return `    [${file ? "x" : " "}] ${need.kind}: ${need.name}${file ? `  ← ${file.name}` : ""}`
@@ -85,7 +90,7 @@ export function featureText(w: Workspace, feature: Feature) {
   ].join("\n")
 }
 
-/** What to build now, and what is stopping the rest. */
+/** What to work on now, and what is stopping the rest. */
 export function nextText(w: Workspace) {
   const all = buildOrder(w).map((feature) => ({
     feature,
@@ -104,10 +109,10 @@ export function nextText(w: Workspace) {
       : []
   }
   const lines = [
-    ...list("BUILDING", ["building"]),
+    ...list("IN PROGRESS", ["building"]),
     ...list("READY", ["ready"]),
     ...list("BLOCKED", ["blocked"]),
-    ...list("IDEAS (no tickets or assets yet)", ["idea"]),
+    ...list("IDEAS (no tickets or files yet)", ["idea"]),
   ]
   if (lines.length) return lines.join("\n")
   return all.length ? "Every feature is done." : featuresText(w)
@@ -126,15 +131,21 @@ export function executeGame(
   ): CommandResult => ({ workspace, output, ...more })
   const rest = (from = 0) => args.slice(from).join(" ").trim()
 
-  if (verb === "game") {
-    if (sub !== "new") throw new Error('Use game new "Name" [2d|3d].')
-    const last = args.at(-1)?.toLowerCase()
-    const kind = last === "2d" || last === "3d" ? last : undefined
-    const name = (kind ? args.slice(0, -1) : args).join(" ")
-    const made = startGame(w, name, kind)
+  if (verb === "project" || verb === "game") {
+    const kinds = PROJECT_KINDS.filter((k) => verb === "project" || isGame(k))
+    if (sub !== "new")
+      throw new Error(`Use ${verb} new "Name" [${kinds.join("|")}].`)
+    const last = args.at(-1)?.toLowerCase() as ProjectKind
+    const named = args.length > 1 && kinds.includes(last)
+    const kind = named ? last : verb === "game" ? "3d" : "general"
+    const made = startProject(
+      w,
+      (named ? args.slice(0, -1) : args).join(" "),
+      kind
+    )
     return result(
       made.workspace,
-      `"${made.name}" is set up: asset folders, a Playtest column, labels, a feature map, a design document on the whiteboard and an Enemies table. undo takes it all back.`,
+      `"${made.name}" is set up: folders, a ${isGame(kind) ? "Playtest" : "Review"} column, labels, a feature map and a document on the whiteboard${isGame(kind) ? ", plus an Enemies table" : ""}. undo takes it all back.`,
       { view: "features" }
     )
   }
@@ -195,7 +206,7 @@ export function executeGame(
       const need = feature.assets.find((n) => same(n.name, args[1] ?? ""))
       if (!need)
         throw new Error(
-          `Name one of its assets: ${feature.assets.map((n) => `"${n.name}"`).join(", ") || "it has none yet"}.`
+          `Name one of the files it needs: ${feature.assets.map((n) => `"${n.name}"`).join(", ") || "it has none yet"}.`
         )
       const next = updateNeed(w, feature.id, need.id, {
         fileId: findFile(w, args[2]).id,
@@ -323,7 +334,8 @@ export function executeGame(
     )
   }
 
-  if (verb === "balance") {
+  // "balance" is what the Tables view was called before.
+  if (verb === "table" || verb === "tables" || verb === "balance") {
     if (!sub || sub === "list") return result(w, tablesText(w))
     if (sub === "new") {
       const made = addTable(w, rest())
@@ -333,7 +345,7 @@ export function executeGame(
       })
     }
     if (!["show", "open", "delete", "export"].includes(sub))
-      throw new Error("Use balance list|new|show|open|export|delete.")
+      throw new Error("Use table list|new|show|open|export|delete.")
     if (sub === "export") {
       const last = args.at(-1)?.toLowerCase()
       const format = last === "csv" || last === "json" ? last : undefined

@@ -664,7 +664,7 @@ export type Snapshot = {
   features?: Feature[]
   /** Levels blocked out in the scene builder (lib/scene.ts). */
   scenes?: Scene[]
-  /** Balance tables (lib/balance.ts). */
+  /** The Tables view (lib/balance.ts). */
   tables?: BalanceTable[]
 }
 export type Proposal = {
@@ -985,24 +985,26 @@ export const HELP = `BOARD
                                       node color "Release" #hex|reset
   label list|new|add|color            label new "Name" global|local [#hex]
                                       label add <task-id> "Name" · label color "Name" #hex
+PROJECT
+  project new "Name" [general|app|2d|3d]  Folders, a review column, labels, starter
+                                      features and a document to plan in
+  feature list|new|show|done|reopen   The feature map. feature new "Search"
+          rename|delete               feature show "Search" says what is in its way
+  feature after "Search" "Data"       Search comes after Data (feature free undoes it)
+  feature need "Search" image "Icon"  A file it needs: image video document sound
+                                      model animation sprite texture other
+  feature fill "Search" "Icon" <file-id>   The file that fills the need
+  feature ticket "Search" "Title"|<task-id>  A new ticket for it, or an existing one
+  feature next                        What is ready to start, and what is blocked
 GAME
-  game new "Name" [2d|3d]             Folders, columns, starter features, a design
-                                      document and a balance table for a game
-  feature list|new|show|done|reopen   The feature map. feature new "Dash"
-          rename|delete               feature show "Dash" says what is in its way
-  feature after "Dash" "Movement"     Dash comes after Movement (feature free undoes it)
-  feature need "Dash" sound "Whoosh"  An asset it needs: model animation sprite
-                                      texture sound other
-  feature fill "Dash" "Whoosh" <file-id>   The file that fills the need
-  feature ticket "Dash" "Title"|<task-id>  A new ticket for it, or an existing one
-  feature next                        What is ready to build, and what is blocked
+  game new "Name" [2d|3d]             A project set up for a game, with a table of enemies
   asset list [model|sprite|texture|sound]  Game assets in Files
   asset open <file-id>                Open one in the asset viewer
   sound list|new|delete               Groups a game picks from: sound new "Steps" ["Folder"]
   scene list|new|open|add|delete      scene add "Level 1" box|ramp|cylinder|sphere|
                                       floor|marker|<file-id>
-  balance list|new|show|open|delete   Tables of game numbers
-  balance export "Name" [json|csv]    Download one for the game to read
+  table list|new|show|open|delete     Tables of numbers: prices, stats, a budget
+  table export "Name" [json|csv]      Download one
 WHITEBOARD
   wb add sticky|text|document|kanban|arrow "Optional text"
   wb add link <task-id>               Ticket node; click it to open the ticket
@@ -1032,7 +1034,7 @@ LATEX
   tex open <file-id or "Document">    Open one in the LaTeX editor
 VIEWS
   cd <view>  (tab <view>)             terminal board whiteboard features scene
-                                      assets balance files annotate latex stats
+                                      assets tables files annotate latex stats
                                       inbox history settings
   vsplit [view]                       Split side by side; no view asks what to open
   hsplit [view]                       Split top and bottom
@@ -1066,8 +1068,83 @@ KEYS
   Ctrl+U/K   cut to start / end of line · Ctrl+Backspace cut a word
   Ctrl+\`     jump to the prompt · Ctrl+Y terminal window
   Ctrl+\\     split side by side · Ctrl+Shift+\\ split top and bottom (V / H outside text)
+  Ctrl+Shift+U  next open tab, or next pane on a split screen
   F6         next pane (Shift+F6 previous) · X closes a pane (outside text)
 Quote names with spaces. IDs can be unique prefixes.`
+
+/** What each section of HELP is about, in the order `help` lists them. */
+export const HELP_SECTIONS: Record<string, string> = {
+  board: "Tasks, columns, checklists, labels, progress",
+  project: "Setting up a project, the feature map",
+  game: "Assets, sounds, scenes, tables",
+  whiteboard: "Whiteboard items, arrows and drawings",
+  files: "Folders, files and clips",
+  latex: "LaTeX documents",
+  views: "Moving between views and splitting the screen",
+  history: "Undo, restore points, incoming proposals",
+  shell: "Themes, tabs and this terminal",
+  keys: "Keyboard shortcuts",
+}
+/** Other names for a section. Commands find theirs by themselves. */
+const HELP_ALIASES: Record<string, string> = {
+  tasks: "board",
+  ticket: "board",
+  tickets: "board",
+  kanban: "board",
+  features: "project",
+  map: "project",
+  plan: "project",
+  assets: "game",
+  level: "game",
+  tables: "game",
+  balance: "game",
+  canvas: "whiteboard",
+  annotate: "files",
+  view: "views",
+  panes: "views",
+  terminal: "shell",
+  settings: "shell",
+  shortcuts: "keys",
+  keyboard: "keys",
+}
+/**
+ * `help` lists the sections, `help board` (or `help task`, any command in it)
+ * prints one, and `help all` prints everything.
+ */
+export function help(topic = ""): string {
+  const name = topic.trim().toLowerCase()
+  if (!name)
+    return [
+      "HELP",
+      ...Object.entries(HELP_SECTIONS).map(
+        ([section, about]) => `  help ${section.padEnd(12)}${about}`
+      ),
+      `  help ${"all".padEnd(12)}Every command at once`,
+      'New here? project new "My project" sets one up to start from.',
+    ].join("\n")
+  if (name === "all") return HELP
+  const lines = HELP.split("\n")
+  const sections = new Map<string, string[]>()
+  let current: string[] = []
+  for (const line of lines.slice(0, -1)) {
+    if (/^[A-Z]+$/.test(line)) sections.set(line.toLowerCase(), (current = []))
+    current.push(line)
+  }
+  const print = (section: string) =>
+    [...sections.get(section)!, lines[lines.length - 1]].join("\n")
+  const alias = Object.hasOwn(HELP_ALIASES, name) ? HELP_ALIASES[name] : name
+  if (sections.has(alias)) return print(alias)
+  // A command: the section with a line that starts with it.
+  for (const [section, text] of sections)
+    if (
+      section !== "keys" &&
+      text.some((line) => line.trimStart().split(/[\s(]+/)[0] === name)
+    )
+      return print(section)
+  throw new Error(
+    `No help for "${topic}". Sections: ${Object.keys(HELP_SECTIONS).join(" ")}.`
+  )
+}
 export type View =
   | "terminal"
   | "board"
@@ -1142,6 +1219,7 @@ const VIEW_ALIASES: Record<string, View> = {
   sprites: "assets",
   textures: "assets",
   sounds: "assets",
+  table: "balance",
   tables: "balance",
   tuning: "balance",
 }
@@ -1467,7 +1545,8 @@ export function execute(
       view: "whiteboard",
     }
   }
-  if (verb === "help" || verb === "man" || verb === "?") return result(w, HELP)
+  if (verb === "help" || verb === "man" || verb === "?")
+    return result(w, help(tokens.slice(1).join(" ")))
   if (verb === "clear" || verb === "cls")
     return { ...result(w, ""), clear: true }
   if (verb === "tab") {
@@ -1975,7 +2054,7 @@ export function execute(
             const old = w.tasks.find((t) => t.id === p.taskId)
             return `${p.source}: ${old ? `Update "${old.title}" → "${p.title}"${p.done !== undefined ? `; done: ${old.done} → ${p.done}` : ""}` : `Create "${p.title}"`}`
           })()
-        : "Restore tasks, columns, labels, drawing, notes, features, scenes and balance tables. Current work will be checkpointed."
+        : "Restore tasks, columns, labels, drawing, notes, features, scenes and tables. Current work will be checkpointed."
     return {
       ...result(w, `${description}\n${verb} ${item.id.slice(0, 8)}? [Y/N]`),
       confirm: { type: verb, id: item.id },

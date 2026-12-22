@@ -1,111 +1,69 @@
-import { cookies } from "next/headers"
-import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/client";
-import { hashSync } from "bcrypt"
-import { SignJWT } from "jose";
-import { col, sup } from "motion/react-client";
-import { error } from "node:console";
+import { NextRequest, NextResponse } from "next/server"
+import { createClient } from "@/lib/supabase/client"
+import { passwordProblem, usernameProblem } from "@/lib/account-rules"
+import { body, notConfigured, reply } from "@/lib/api"
+import { hash_password, start_session } from "@/lib/crypt"
+import { attemptKey, countAttempt, tooMany } from "@/lib/rate-limit"
 
-interface SignUpWithPassowrdProps {
-  username: string;
-  password: string;
-}
-
-const key = new TextEncoder().encode(process.env.JWT_SECRET || '');
-
+const UNIQUE_VIOLATION = "23505"
 
 export async function POST(req: NextRequest) {
+  const missing = notConfigured()
+  if (missing) return missing
+  const input = await body(req)
+  const problem =
+    usernameProblem(input?.username) ?? passwordProblem(input?.password)
+  if (problem) return reply(400, problem)
+  const username = (input!.username as string).trim()
   try {
-    const supabase = createClient();
-
-    const { password, username } = await req.json() as SignUpWithPassowrdProps
-
-    const password_hash = hashSync(password, 10);
-
-    const user_result = await supabase
-      .schema("iterations")
+    const db = createClient()
+    const key = attemptKey(req, "sign-up")
+    if (await tooMany(db, key, 10))
+      return reply(429, "Too many new accounts. Wait 15 minutes and try again.")
+    const { data: user, error } = await db
       .from("users")
-      .insert({ username, password: password_hash })
-      .select("user_id");
-
-    if (user_result.error) {
-      console.log("Could not sign user up: ", user_result.error)
-      return NextResponse.json({ message: "Could not sign user up" }, { status: 500 })
-    }
-
-    const user_id = user_result.data[0].user_id
-
-    console.log("user_id:", user_id)
-
-
-    //create a board for the user
-    const board_result = await supabase
-      .schema("iterations")
-      .from("boards")
-      .insert({ user_id: user_id, name: "starterBoard" })
-      .select("board_id")
+      .insert({
+        username,
+        password: await hash_password(input!.password as string),
+      })
+      .select("user_id")
       .single()
-
-
-    // if (board_result.error) {
-    //   console.log("Could not create board:", board_result.error);
-
-    //   return NextResponse.json(
-    //     { message: "Could not create board" },
-    //     { status: 500 }
-    //   );
-    // }
-
-    const board_id = board_result.data?.board_id;
-    console.log("board_id:", board_id)
-
-    const column_result = await supabase
-      .schema("iterations")
-      .from("columns")
-      .insert({ board_id: board_id, column_header: "To Do" })
-      .select("column_id")
-      .single()
-
-
-    if (column_result.error) {
-      console.error("couldnt create a column", column_result.error)
-      return NextResponse.json(
-        { message: " Couldnt create a column" },
-        { status: 500 }
-      )
+    if (error?.code === UNIQUE_VIOLATION)
+      return reply(409, "That username is taken. Try another one.")
+    if (error) throw error
+    await countAttempt(db, key)
+    try {
+      await starterBoard(db, user.user_id)
+    } catch (error) {
+      // Half an account would keep the username without being usable.
+      await db.from("users").delete().eq("user_id", user.user_id)
+      throw error
     }
-    const column_id = column_result?.data?.column_id
-
-
-    const ticket_result = await supabase
-      .schema("iterations")
-      .from("tickets")
-      .insert({ column_id: column_id, ticket_header: "Finish Wesbite" })
-
-    if (ticket_result.error) {
-      console.error("couldnt create a ticket:", ticket_result.error)
-      return NextResponse.json(
-        { message: " Couldnt create a ticket" },
-        { status: 500 }
-      )
-    }
-
-
-
-    const token = await new SignJWT({ user_id })
-      .setProtectedHeader({ alg: "HS256" })
-      .setIssuedAt()
-      .setExpirationTime("6 Hours")
-      .sign(key);
-
-    const res = NextResponse.json({ message: "Sign up success" })
-    res.cookies.set("auth-treat", token, { httpOnly: true, maxAge: 6 * 60 * 60 });
-
-    return res;
-
-
+    const res = NextResponse.json({ message: "Account created." })
+    await start_session(res, user.user_id)
+    return res
   } catch (error) {
-    console.log("Error signing user up:", error)
-    return NextResponse.json({ message: "Could not sign user up" }, { status: 500 })
+    console.error("POST /api/auth/sign-up failed:", error)
+    return reply(500, "Could not create your account right now. Please try again.")
   }
-};
+}
+
+/** The board /dashboard opens on. */
+async function starterBoard(db: ReturnType<typeof createClient>, user_id: number) {
+  const board = await db
+    .from("boards")
+    .insert({ user_id, name: "starterBoard" })
+    .select("board_id")
+    .single()
+  if (board.error) throw board.error
+  const column = await db
+    .from("columns")
+    .insert({ board_id: board.data.board_id, column_header: "To Do" })
+    .select("column_id")
+    .single()
+  if (column.error) throw column.error
+  const ticket = await db
+    .from("tickets")
+    .insert({ column_id: column.data.column_id, ticket_header: "Your first ticket" })
+  if (ticket.error) throw ticket.error
+}

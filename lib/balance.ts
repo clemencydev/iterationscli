@@ -1,5 +1,5 @@
-// Balance tables: the numbers a game is tuned with (damage, health, cost) as
-// small spreadsheets. A column can be typed in, filled along a curve, or
+// What the Tables view holds: small spreadsheets for prices, budgets, or the
+// numbers a game is tuned with (damage, health, cost). A column can be typed in, filled along a curve, or
 // worked out from the others with a formula. Exports to JSON and CSV. Pure, so
 // it runs under `node --test`.
 import type { Workspace } from "./alpha.ts"
@@ -258,19 +258,81 @@ export function findTable(
   const matches = all(w).filter((t) => key && t.id.startsWith(key))
   if (matches.length !== 1)
     throw new Error(
-      "Name a table by its name or ID. `balance list` shows them."
+      "Name a table by its name or ID. `table list` shows them."
     )
   return matches[0]
 }
+
+export type TableContents = {
+  columns: (string | { name: string; formula: string })[]
+  rows: Cell[][]
+}
+/** What a new table can start from; the first is the empty one. */
+export const TABLE_STARTERS: ({
+  id: string
+  name: string
+  about: string
+} & TableContents)[] = [
+  {
+    id: "blank",
+    name: "Table",
+    about: "Two empty columns",
+    columns: ["Name", "Amount"],
+    rows: [[], [], [], [], []],
+  },
+  {
+    id: "budget",
+    name: "Budget",
+    about: "What to buy, how many, and what it comes to",
+    columns: [
+      "Item",
+      "Price",
+      "Quantity",
+      { name: "Total", formula: "price * quantity" },
+    ],
+    rows: [
+      ["Paint", 12, 3],
+      ["Canvas", 25, 2],
+      ["Brushes", 8, 4],
+    ],
+  },
+  {
+    id: "enemies",
+    name: "Enemies",
+    about: "Health and damage, with damage per second worked out",
+    columns: [
+      "Name",
+      "Health",
+      "Damage",
+      "Attacks per second",
+      { name: "DPS", formula: "damage * attacks_per_second" },
+    ],
+    rows: [
+      ["Grunt", 20, 5, 1],
+      ["Runner", 12, 3, 2.5],
+      ["Brute", 80, 18, 0.5],
+    ],
+  },
+  {
+    id: "levels",
+    name: "Levels",
+    about: "What a player needs and gets at each level",
+    columns: ["Level", "XP needed", "Health"],
+    rows: [
+      [1, 100, 50],
+      [2, 150, 60],
+      [3, 225, 70],
+      [4, 340, 80],
+      [5, 505, 90],
+    ],
+  },
+]
 
 /** A new table; without contents it starts as ten levels to fill in. */
 export function addTable(
   w: Workspace,
   name: string,
-  contents?: {
-    columns: (string | { name: string; formula: string })[]
-    rows: Cell[][]
-  }
+  contents?: TableContents
 ): { workspace: Workspace; id: string } {
   const value = name.trim()
   if (!value) throw new Error("A table needs a name.")
@@ -440,7 +502,7 @@ export function fillColumn(
   w: Workspace,
   id: string,
   columnId: string,
-  values: number[]
+  values: Cell[]
 ): Workspace {
   const next = updateColumn(w, id, columnId, { formula: "" })
   return updateTable(next, id, {
@@ -557,7 +619,7 @@ export function tablesText(w: Pick<Workspace, "tables">) {
         (t) =>
           `${t.id.slice(0, 8)}  ${t.name}  ${t.rows.length} rows · ${t.columns.map((c) => c.name).join(", ")}`
       )
-      .join("\n") || 'No balance tables yet. Try balance new "Enemies".'
+      .join("\n") || 'No tables yet. Try table new "Prices".'
   )
 }
 

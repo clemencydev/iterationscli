@@ -1,9 +1,9 @@
 "use client"
 
-// Balance tables: the numbers a game is tuned with. Type them, fill a column
-// along a curve or work it out with a formula, and see the curves underneath.
-// The tables leave as JSON or CSV, the way a game reads them.
-import { useRef, useState } from "react"
+// Tables: small spreadsheets for anything that is numbers. A column is typed
+// in, calculated from the others, or filled in steps; a click on its name says
+// which. A chart can be shown underneath, and tables leave as JSON or CSV.
+import { useEffect, useRef, useState } from "react"
 import type { Workspace } from "@/lib/alpha"
 import {
   addRow,
@@ -18,6 +18,7 @@ import {
   parseCell,
   pasteCells,
   setCell,
+  TABLE_STARTERS,
   tableCsv,
   tableFromCsv,
   tableJson,
@@ -27,13 +28,13 @@ import {
   type BalanceTable,
   type Computed,
   type CurveKind,
+  type TableContents,
 } from "@/lib/balance"
 import { download } from "@/lib/file-store"
 import {
   Choice,
   NumberField,
   plural,
-  Section,
   TextField,
   useBox,
   type Change,
@@ -61,7 +62,8 @@ export default function BalanceView(props: Props) {
   const { w, change, tableId, onTable, notify } = props
   const tables = w.tables ?? []
   const table = tables.find((t) => t.id === tableId) ?? tables[0]
-  const create = (name: string, contents?: ReturnType<typeof tableFromCsv>) => {
+  const picker = useRef<HTMLInputElement>(null)
+  const create = (name: string, contents: TableContents) => {
     let id = ""
     if (
       change((current) => {
@@ -85,120 +87,184 @@ export default function BalanceView(props: Props) {
       )
     }
   }
-  const importer = (plain?: boolean) => (
-    <label className={styles.pick} data-plain={plain ? "" : undefined}>
-      Import CSV…
+  const [blank, ...examples] = TABLE_STARTERS
+  return (
+    <section className={styles.view}>
       <input
+        ref={picker}
         type="file"
+        hidden
         accept=".csv,.tsv,.txt,text/csv"
         onChange={(e) => {
           void take(e.target.files?.[0])
           e.target.value = ""
         }}
       />
-    </label>
-  )
-  if (!table)
-    return (
-      <section className={styles.view}>
-        <div className={styles.empty}>
-          <h1>Balance the numbers</h1>
-          <span>
-            Damage, health, prices, experience per level: in a table, with
-            formulas and curves, and a chart that shows where it stops being
-            fair. Export it as JSON or CSV for the game to read.
-          </span>
-          <div className={styles.row}>
-            <button className={styles.primary} onClick={() => create("Levels")}>
-              New table
-            </button>
-            {importer(true)}
+      {table ? (
+        <>
+          <div className={styles.tableTabs}>
+            <div role="group" aria-label="Your tables">
+              {tables.map((t) => (
+                <button
+                  key={t.id}
+                  aria-pressed={t.id === table.id}
+                  onClick={() => onTable(t.id)}
+                >
+                  {t.name}
+                </button>
+              ))}
+            </div>
+            <Menu
+              label="New table"
+              align="start"
+              items={[
+                {
+                  label: "Empty table",
+                  onSelect: () => create(blank.name, blank),
+                },
+                ...examples.map((starter) => ({
+                  label: `Example: ${starter.name}`,
+                  title: starter.about,
+                  onSelect: () => create(starter.name, starter),
+                })),
+                {
+                  label: "From a CSV file…",
+                  onSelect: () => picker.current?.click(),
+                },
+              ]}
+            >
+              + New table
+            </Menu>
           </div>
+          <TableEditor key={table.id} {...props} table={table} />
+        </>
+      ) : (
+        <div className={styles.empty}>
+          <h1>No tables yet</h1>
+          <span>
+            A table is a small spreadsheet for prices, a budget, or the stats in
+            a game. Columns can do the maths for you.
+          </span>
+          <button
+            className={styles.primary}
+            onClick={() => create(blank.name, blank)}
+          >
+            + New table
+          </button>
+          <span>Or open an example and change it:</span>
+          <div className={styles.starters}>
+            {examples.map((starter) => (
+              <button
+                key={starter.id}
+                onClick={() => create(starter.name, starter)}
+              >
+                <strong>{starter.name}</strong>
+                <small>{starter.about}</small>
+              </button>
+            ))}
+          </div>
+          <button
+            className={styles.quiet}
+            onClick={() => picker.current?.click()}
+          >
+            Import a CSV file…
+          </button>
         </div>
-      </section>
-    )
-  return (
-    <TableEditor
-      key={table.id}
-      {...props}
-      table={table}
-      onCreate={() => create("Table")}
-      importer={importer(true)}
-    />
+      )}
+    </section>
   )
 }
 
+/** A column being set up, and where its panel hangs. */
+type Chosen = { id: string; left: number; top: number }
+
 function TableEditor({
-  w,
   change,
   table,
   onTable,
-  onCreate,
-  importer,
   notify,
-}: Props & {
-  table: BalanceTable
-  onCreate: () => void
-  importer: React.ReactNode
-}) {
-  const [chosen, setChosen] = useState<string | null>(null)
+}: Props & { table: BalanceTable }) {
+  const [chosen, setChosen] = useState<Chosen | null>(null)
+  const [charted, setCharted] = useState(false)
+  const frame = useRef<HTMLDivElement>(null)
   const grid = useRef<HTMLTableElement>(null)
   const values = computeTable(table)
-  const column = table.columns.find((c) => c.id === chosen)
+  const column = table.columns.find((c) => c.id === chosen?.id)
   const fileName = table.name.replace(/[\\/:*?"<>|]+/g, "-")
+  const heading = (id: string) =>
+    grid.current?.querySelector<HTMLElement>(`[data-column="${id}"]`)
 
+  /** Opens a column's panel beside it, so its cells stay in sight. */
+  const choose = (id: string) => {
+    const button = heading(id)
+    const box = frame.current
+    if (!button || !box) return
+    button.scrollIntoView({ block: "nearest", inline: "nearest" })
+    const at = button.getBoundingClientRect()
+    const from = box.getBoundingClientRect()
+    const right = at.right - from.left + 6
+    const left = at.left - from.left - 346
+    const beside = right + 348 <= box.clientWidth ? right : left
+    setChosen({
+      id,
+      // No room on either side: under the name instead.
+      left: beside >= 8 ? beside : Math.max(8, box.clientWidth - 348),
+      top: (beside >= 8 ? at.top : at.bottom + 4) - from.top,
+    })
+  }
   const addColumn = () => {
     const taken = table.columns.map((c) => formulaName(c.name))
     let n = table.columns.length + 1
     while (taken.includes(`column_${n}`)) n++
     let id = ""
-    change((current) => {
-      const next = addTableColumn(current, table.id, `Column ${n}`)
-      id = next.tables!.find((t) => t.id === table.id)!.columns.at(-1)!.id
-      return next
-    })
-    setChosen(id)
+    if (
+      change((current) => {
+        const next = addTableColumn(current, table.id, `Column ${n}`)
+        id = next.tables!.find((t) => t.id === table.id)!.columns.at(-1)!.id
+        return next
+      })
+    )
+      requestAnimationFrame(() => choose(id))
   }
-  /** Puts the keyboard in a cell; formula cells are passed over. */
+  /** Puts the keyboard in a cell. */
   const goTo = (row: number, columnId: string) =>
     grid.current
       ?.querySelector<HTMLInputElement>(`[data-cell="${row}:${columnId}"]`)
       ?.focus()
 
   return (
-    <section className={styles.view}>
-      <div className={styles.bar} role="toolbar" aria-label="Balance tables">
-        <select
-          aria-label="Table"
-          value={table.id}
-          onChange={(e) => onTable(e.target.value)}
-        >
-          {(w.tables ?? []).map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
-        <button onClick={onCreate}>+ Table</button>
-        {importer}
+    <div className={styles.tableFrame} ref={frame}>
+      <div className={styles.tableHead}>
+        <TextField
+          label="Name of the table"
+          className={styles.tableName}
+          required
+          value={table.name}
+          onSave={(name) =>
+            change((current) => updateTable(current, table.id, { name }))
+          }
+        />
         <span className={styles.grow} />
+        <button aria-pressed={charted} onClick={() => setCharted(!charted)}>
+          {charted ? "Hide chart" : "Show chart"}
+        </button>
         <Menu
-          label="Export the table"
+          label="Download the table"
           items={[
             {
-              label: "Download JSON",
-              onSelect: () =>
-                download(
-                  `${fileName}.json`,
-                  new Blob([tableJson(table)], { type: "application/json" })
-                ),
-            },
-            {
-              label: "Download CSV",
+              label: "CSV, for a spreadsheet",
               onSelect: () =>
                 download(
                   `${fileName}.csv`,
                   new Blob([tableCsv(table)], { type: "text/csv" })
+                ),
+            },
+            {
+              label: "JSON, for code",
+              onSelect: () =>
+                download(
+                  `${fileName}.json`,
+                  new Blob([tableJson(table)], { type: "application/json" })
                 ),
             },
             {
@@ -211,174 +277,146 @@ function TableEditor({
             },
           ]}
         >
-          Export ▾
+          Download ▾
         </Menu>
+        <button
+          className={styles.quiet}
+          onClick={() => {
+            if (
+              change(
+                (current) => deleteTable(current, table.id),
+                `Deleted "${table.name}". Ctrl+Z brings it back.`
+              )
+            )
+              onTable(null)
+          }}
+        >
+          Delete table
+        </button>
+        <p>
+          Click a cell to type in it. Click a column&apos;s name to rename it or
+          have it calculated.
+        </p>
       </div>
-      <div className={styles.body}>
-        <div className={styles.main}>
-          <div className={styles.tableWrap}>
-            <table className={styles.table} ref={grid}>
-              <thead>
-                <tr>
-                  <th aria-label="Row" />
-                  {table.columns.map((c) => (
-                    <th key={c.id} scope="col">
-                      <button
-                        aria-pressed={chosen === c.id}
-                        title={
-                          c.formula ? `= ${c.formula}` : "Edit this column"
-                        }
-                        onClick={() => setChosen(chosen === c.id ? null : c.id)}
-                      >
-                        {c.name}
-                        {c.formula && <small>ƒ</small>}
-                      </button>
-                    </th>
-                  ))}
-                  <th>
-                    <button onClick={addColumn}>+ Column</button>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {table.rows.map((row, i) => (
-                  <tr key={row.id}>
-                    <td>
-                      <button
-                        className={styles.rowButton}
-                        aria-label={`Delete row ${i + 1}`}
-                        title={`Delete row ${i + 1}`}
-                        onClick={() =>
-                          change(
-                            (current) =>
-                              updateTable(current, table.id, {
-                                rows: table.rows.filter((r) => r.id !== row.id),
-                              }),
-                            `Deleted row ${i + 1}. Ctrl+Z brings it back.`
-                          )
-                        }
-                      >
-                        <span>{i + 1}</span>
-                        <i>×</i>
-                      </button>
-                    </td>
-                    {table.columns.map((c) => {
-                      const cell = values[i][c.id]
-                      return (
-                        <td key={c.id}>
-                          {c.formula ? (
-                            <span
-                              className={styles.computed}
-                              data-error={cell.error ? "" : undefined}
-                              title={cell.error ?? `= ${c.formula}`}
-                            >
-                              {cell.error ? "#ERR" : cell.value}
-                            </span>
-                          ) : (
-                            <CellInput
-                              cell={`${i}:${c.id}`}
-                              label={`${c.name}, row ${i + 1}`}
-                              value={cell.value}
-                              onSave={(value) =>
-                                change((current) =>
-                                  setCell(
-                                    current,
-                                    table.id,
-                                    row.id,
-                                    c.id,
-                                    value
-                                  )
-                                )
-                              }
-                              onMove={(by) => goTo(i + by, c.id)}
-                              onPaste={(text) =>
-                                change((current) =>
-                                  pasteCells(
-                                    current,
-                                    table.id,
-                                    row.id,
-                                    c.id,
-                                    text
-                                  )
-                                )
-                              }
-                            />
-                          )}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-                <tr>
-                  <td />
-                  <td colSpan={table.columns.length + 1}>
-                    <button
-                      className={styles.rowButton}
-                      data-add=""
-                      onClick={() =>
-                        change((current) => addRow(current, table.id))
-                      }
-                    >
-                      + Row
-                    </button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <Chart table={table} values={values} />
-        </div>
-        <aside className={styles.side}>
-          {column ? (
-            <ColumnPanel
-              key={column.id}
-              {...{ change, table, column }}
-              onClose={() => setChosen(null)}
-            />
-          ) : (
-            <>
-              <Section title="Table">
-                <TextField
-                  label="Name of the table"
-                  required
-                  value={table.name}
-                  onSave={(name) =>
-                    change((current) =>
-                      updateTable(current, table.id, { name })
-                    )
-                  }
-                />
-                <small>
-                  {plural(table.rows.length, "row")},{" "}
-                  {plural(table.columns.length, "column")}
-                </small>
-                <p>
-                  Click a column&apos;s name to rename it, give it a formula or
-                  fill it along a curve. Cells copied from a spreadsheet can be
-                  pasted in.
-                </p>
-              </Section>
-              <div className={styles.section}>
-                <button
-                  className={styles.danger}
-                  onClick={() => {
-                    if (
-                      change(
-                        (current) => deleteTable(current, table.id),
-                        `Deleted "${table.name}". Ctrl+Z brings it back.`
-                      )
-                    )
-                      onTable(null)
-                  }}
+      <div className={styles.tableWrap}>
+        <table className={styles.table} ref={grid}>
+          <thead>
+            <tr>
+              <th aria-label="Row" />
+              {table.columns.map((c) => (
+                <th
+                  key={c.id}
+                  scope="col"
+                  data-calculated={c.formula ? "" : undefined}
                 >
-                  Delete table
-                </button>
-              </div>
-            </>
-          )}
-        </aside>
+                  <button
+                    data-column={c.id}
+                    aria-expanded={chosen?.id === c.id}
+                    title="Rename or set up this column"
+                    onClick={() =>
+                      chosen?.id === c.id ? setChosen(null) : choose(c.id)
+                    }
+                  >
+                    <span>{c.name}</span>
+                    <i aria-hidden="true">▾</i>
+                    {c.formula && <small>= {c.formula}</small>}
+                  </button>
+                </th>
+              ))}
+              <th>
+                <button onClick={addColumn}>+ Column</button>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {table.rows.map((row, i) => (
+              <tr key={row.id}>
+                <td>{i + 1}</td>
+                {table.columns.map((c) => {
+                  const cell = values[i][c.id]
+                  return (
+                    <td key={c.id} data-calculated={c.formula ? "" : undefined}>
+                      {c.formula ? (
+                        <button
+                          className={styles.computed}
+                          data-error={cell.error ? "" : undefined}
+                          title={cell.error ?? `Calculated: ${c.formula}`}
+                          onClick={() => choose(c.id)}
+                        >
+                          {cell.error ? "error" : cell.value}
+                        </button>
+                      ) : (
+                        <CellInput
+                          cell={`${i}:${c.id}`}
+                          label={`${c.name}, row ${i + 1}`}
+                          value={cell.value}
+                          onSave={(value) =>
+                            change((current) =>
+                              setCell(current, table.id, row.id, c.id, value)
+                            )
+                          }
+                          onMove={(by, enter) => {
+                            // Enter on the last row starts another one.
+                            if (enter && i === table.rows.length - 1) {
+                              grid.current
+                                ?.querySelector<HTMLElement>(":focus")
+                                ?.blur()
+                              change((current) => addRow(current, table.id))
+                              requestAnimationFrame(() => goTo(i + 1, c.id))
+                            } else goTo(i + by, c.id)
+                          }}
+                          onPaste={(text) =>
+                            change((current) =>
+                              pasteCells(current, table.id, row.id, c.id, text)
+                            )
+                          }
+                        />
+                      )}
+                    </td>
+                  )
+                })}
+                <td>
+                  <button
+                    className={styles.rowDelete}
+                    aria-label={`Delete row ${i + 1}`}
+                    title={`Delete row ${i + 1}`}
+                    onClick={() =>
+                      change(
+                        (current) =>
+                          updateTable(current, table.id, {
+                            rows: table.rows.filter((r) => r.id !== row.id),
+                          }),
+                        `Deleted row ${i + 1}. Ctrl+Z brings it back.`
+                      )
+                    }
+                  >
+                    ×
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <button
+          className={styles.rowAdd}
+          onClick={() => change((current) => addRow(current, table.id))}
+        >
+          + Row
+        </button>
       </div>
-    </section>
+      {charted && <Chart table={table} values={values} />}
+      {column && chosen && (
+        <ColumnPanel
+          key={column.id}
+          {...{ change, table, column, values }}
+          place={chosen}
+          onClose={(back) => {
+            setChosen(null)
+            if (back) heading(column.id)?.focus()
+          }}
+        />
+      )}
+    </div>
   )
 }
 
@@ -395,7 +433,7 @@ function CellInput({
   label: string
   value: string | number
   onSave: (value: string | number) => void
-  onMove: (by: number) => void
+  onMove: (by: number, enter?: boolean) => void
   onPaste: (text: string) => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
@@ -420,7 +458,8 @@ function CellInput({
         onPaste(text)
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === "ArrowDown") onMove(1)
+        if (e.key === "Enter") onMove(1, true)
+        else if (e.key === "ArrowDown") onMove(1)
         else if (e.key === "ArrowUp") onMove(-1)
         else if (e.key === "Escape") setDraft(null)
         else return
@@ -434,154 +473,464 @@ function CellInput({
 
 // ---- One column ------------------------------------------------------------
 
+type Mode = "typed" | "calculated" | "steps"
+const MODES: { mode: Mode; name: string; about: string }[] = [
+  { mode: "typed", name: "Typed in", about: "You fill in each cell" },
+  {
+    mode: "calculated",
+    name: "Calculated",
+    about: "Worked out from the other columns",
+  },
+  {
+    mode: "steps",
+    name: "Filled in steps",
+    about: "Goes from one number to another down the rows",
+  },
+]
+const SIGNS = [
+  ["+", "+"],
+  ["-", "−"],
+  ["*", "×"],
+  ["/", "÷"],
+  ["(", "("],
+  [")", ")"],
+]
+
 function ColumnPanel({
   change,
   table,
   column,
+  values,
+  place,
   onClose,
 }: {
   change: Change
   table: BalanceTable
   column: BalanceColumn
-  onClose: () => void
+  values: Record<string, Computed>[]
+  place: { left: number; top: number }
+  /** `back` when the keyboard should return to the column's name. */
+  onClose: (back?: boolean) => void
 }) {
-  const numbers = table.rows
-    .map((row) => row.cells[column.id])
-    .filter((cell) => typeof cell === "number")
-  const [curve, setCurve] = useState<CurveKind>("linear")
-  const [from, setFrom] = useState(numbers[0] ?? 10)
-  const [to, setTo] = useState(numbers.length > 1 ? numbers.at(-1)! : 100)
-  const [digits, setDigits] = useState(0)
+  const [mode, setMode] = useState<Mode>(
+    column.formula ? "calculated" : "typed"
+  )
+  const [formula, setFormula] = useState(column.formula ?? "")
+  const panel = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLInputElement>(null)
   const others = table.columns.filter((c) => c.id !== column.id)
+  // Names and notes cannot be calculated with.
+  const usable = others.filter((c) =>
+    values.every(
+      (row) => row[c.id].value === "" || typeof row[c.id].value === "number"
+    )
+  )
   const index = table.columns.indexOf(column)
+
+  // A press anywhere else closes it, except on a column's name, which opens
+  // that column instead.
+  useEffect(() => {
+    const press = (e: PointerEvent) => {
+      const target = e.target as Element
+      if (!panel.current?.contains(target) && !target.closest("[data-column]"))
+        onClose()
+    }
+    document.addEventListener("pointerdown", press)
+    return () => document.removeEventListener("pointerdown", press)
+  })
+  useEffect(() => {
+    const name = panel.current?.querySelector("input")
+    name?.focus()
+    name?.select()
+  }, [])
+
   const reorder = (by: number) => {
     const columns = [...table.columns]
     columns.splice(index, 1)
     columns.splice(index + by, 0, column)
     change((current) => updateTable(current, table.id, { columns }))
   }
+  /** Saved as it is typed, so the table shows the answers straight away. */
+  const write = (next: string) => {
+    setFormula(next)
+    change((current) =>
+      updateColumn(current, table.id, column.id, { formula: next })
+    )
+  }
+  /** Puts a column or a sign where the text cursor is. */
+  const insert = (text: string) => {
+    const from = field.current?.selectionStart ?? formula.length
+    const to = field.current?.selectionEnd ?? from
+    const before = formula.slice(0, from).trimEnd()
+    const start = before ? `${before} ${text} ` : `${text} `
+    write(start + formula.slice(to).trimStart())
+    requestAnimationFrame(() => {
+      field.current?.focus()
+      field.current?.setSelectionRange(start.length, start.length)
+    })
+  }
+  const pick = (next: Mode) => {
+    setMode(next)
+    // Typing takes over from the answers that are there.
+    if (next === "typed" && column.formula)
+      change((current) =>
+        fillColumn(
+          current,
+          table.id,
+          column.id,
+          values.map((row) => row[column.id].value)
+        )
+      )
+    if (next === "calculated") {
+      if (formula) write(formula)
+      requestAnimationFrame(() => field.current?.focus())
+    }
+  }
+  const failed = values.find((row) => row[column.id].error)?.[column.id].error
+  const example = values[0]?.[column.id]
   return (
-    <>
-      <Section title="Column">
-        <div className={styles.item}>
-          <TextField
-            label="Name of the column"
-            required
-            value={column.name}
-            onSave={(name) =>
-              change((current) =>
-                updateColumn(current, table.id, column.id, { name })
-              )
-            }
-          />
-          <button
-            className={styles.remove}
-            aria-label="Close"
-            title="Close"
-            onClick={onClose}
-          >
-            ×
-          </button>
-        </div>
-        <div className={styles.row}>
-          <button disabled={index === 0} onClick={() => reorder(-1)}>
-            ← Move
-          </button>
-          <button
-            disabled={index === table.columns.length - 1}
-            onClick={() => reorder(1)}
-          >
-            Move →
-          </button>
-          <button
-            className={styles.danger}
-            disabled={table.columns.length < 2}
-            onClick={() => {
-              if (
-                change(
-                  (current) =>
-                    updateTable(current, table.id, { columns: others }),
-                  `Deleted "${column.name}". Ctrl+Z brings it back.`
-                )
-              )
-                onClose()
-            }}
-          >
-            Delete
-          </button>
-        </div>
-      </Section>
-      <Section title="Formula">
+    <div
+      ref={panel}
+      className={styles.columnPanel}
+      style={{
+        left: place.left,
+        top: place.top,
+        maxHeight: `calc(100% - ${place.top + 8}px)`,
+      }}
+      role="dialog"
+      aria-label={`Column ${column.name}`}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return
+        e.preventDefault()
+        e.stopPropagation()
+        onClose(true)
+      }}
+    >
+      <div className={styles.item}>
         <TextField
-          label="Formula"
-          placeholder={
-            others.length
-              ? `${formulaName(others[others.length - 1].name)} * 1.5`
-              : "row * 10"
-          }
-          value={column.formula ?? ""}
-          onSave={(formula) =>
+          label="Name of the column"
+          required
+          value={column.name}
+          onSave={(name) =>
             change((current) =>
-              updateColumn(current, table.id, column.id, { formula })
+              updateColumn(current, table.id, column.id, { name })
             )
           }
         />
-        <p>
-          Use {[...others.map((c) => formulaName(c.name)), "row"].join(", ")},
-          with + − * / % ^, and min, max, round, floor, ceil, abs, sqrt, pow,
-          log.
-        </p>
-      </Section>
-      <Section title="Fill along a curve">
-        <select
-          aria-label="Curve"
-          value={curve}
-          onChange={(e) => setCurve(e.target.value as CurveKind)}
-        >
-          {CURVES.map((c) => (
-            <option key={c.kind} value={c.kind}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-        <div className={styles.fields}>
-          <NumberField
-            label="First row"
-            step={1}
-            value={from}
-            onChange={setFrom}
-          />
-          <NumberField label="Last row" step={1} value={to} onChange={setTo} />
-          <NumberField
-            label="Decimals"
-            min={0}
-            max={4}
-            value={digits}
-            onChange={setDigits}
-          />
-        </div>
         <button
-          disabled={!table.rows.length}
-          onClick={() =>
-            change((current) =>
-              fillColumn(
-                current,
-                table.id,
-                column.id,
-                curveValues(curve, from, to, table.rows.length, digits)
+          className={styles.remove}
+          aria-label="Close"
+          title="Close"
+          onClick={() => onClose(true)}
+        >
+          ×
+        </button>
+      </div>
+      <fieldset className={styles.modes}>
+        <legend>Its values are</legend>
+        {MODES.map((option) => (
+          <label key={option.mode}>
+            <input
+              type="radio"
+              name="column-mode"
+              checked={mode === option.mode}
+              onChange={() => pick(option.mode)}
+            />
+            <span>
+              {option.name}
+              <small>{option.about}</small>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {mode === "calculated" && (
+        <div className={styles.modeBody}>
+          <input
+            ref={field}
+            aria-label="Calculation"
+            placeholder={
+              usable.length
+                ? `${formulaName(usable.at(-1)!.name)} * 2`
+                : "row * 10"
+            }
+            spellCheck={false}
+            value={formula}
+            onChange={(e) => write(e.target.value)}
+          />
+          <div className={styles.chips}>
+            {usable.map((c) => (
+              <button key={c.id} onClick={() => insert(formulaName(c.name))}>
+                {c.name}
+              </button>
+            ))}
+            {SIGNS.map(([sign, shown]) => (
+              <button key={sign} onClick={() => insert(sign)}>
+                {shown}
+              </button>
+            ))}
+          </div>
+          {!column.formula ? (
+            <small>Click columns and signs, or type. Numbers work too.</small>
+          ) : failed ? (
+            <small role="status" data-error="">
+              Not right yet: {failed}
+            </small>
+          ) : (
+            example && (
+              <small role="status">
+                The first row comes to {example.value}
+              </small>
+            )
+          )}
+          <details>
+            <summary>More it can do</summary>
+            <p>
+              <code>row</code> is the row&apos;s number, <code>^</code> means to
+              the power of, and <code>%</code> gives the remainder. Functions:
+              min, max, round, floor, ceil, abs, sqrt, pow, log. For example,{" "}
+              <code>round(price * 1.2, 2)</code>.
+            </p>
+          </details>
+        </div>
+      )}
+      {mode === "steps" && (
+        <Steps
+          {...{ change, table, column, values }}
+          onDone={() => onClose(true)}
+        />
+      )}
+      <div className={styles.columnFoot}>
+        <button
+          disabled={index === 0}
+          title="Move the column left"
+          aria-label="Move the column left"
+          onClick={() => reorder(-1)}
+        >
+          ←
+        </button>
+        <button
+          disabled={index === table.columns.length - 1}
+          title="Move the column right"
+          aria-label="Move the column right"
+          onClick={() => reorder(1)}
+        >
+          →
+        </button>
+        <span className={styles.grow} />
+        <button
+          className={styles.danger}
+          disabled={table.columns.length < 2}
+          onClick={() => {
+            if (
+              change(
+                (current) =>
+                  updateTable(current, table.id, { columns: others }),
+                `Deleted "${column.name}". Ctrl+Z brings it back.`
               )
             )
-          }
+              onClose()
+          }}
         >
-          Fill {plural(table.rows.length, "row")}
+          Delete column
         </button>
-        {column.formula && <small>This replaces the formula.</small>}
-      </Section>
-    </>
+      </div>
+    </div>
+  )
+}
+
+/** Fills a column from one number to another; nothing changes until "Fill". */
+function Steps({
+  change,
+  table,
+  column,
+  values,
+  onDone,
+}: {
+  change: Change
+  table: BalanceTable
+  column: BalanceColumn
+  values: Record<string, Computed>[]
+  onDone: () => void
+}) {
+  const numbers = values
+    .map((row) => row[column.id].value)
+    .filter((value) => typeof value === "number")
+  const [curve, setCurve] = useState<CurveKind>("linear")
+  const [from, setFrom] = useState(numbers[0] ?? 10)
+  const [to, setTo] = useState(numbers.length > 1 ? numbers.at(-1)! : 100)
+  const [digits, setDigits] = useState(0)
+  let filled: number[] = []
+  let problem = ""
+  try {
+    filled = curveValues(curve, from, to, table.rows.length, digits)
+  } catch (error) {
+    problem = error instanceof Error ? error.message : "That does not work."
+  }
+  return (
+    <div className={styles.modeBody}>
+      <div className={styles.fields}>
+        <NumberField label="First row" value={from} onChange={setFrom} />
+        <NumberField label="Last row" value={to} onChange={setTo} />
+      </div>
+      <div className={styles.curves} role="group" aria-label="How it grows">
+        {CURVES.map((c) => (
+          <button
+            key={c.kind}
+            aria-pressed={curve === c.kind}
+            onClick={() => setCurve(c.kind)}
+          >
+            <svg viewBox="-1 -1 34 22" aria-hidden="true">
+              <path
+                d={curveValues(c.kind, 1, 12, 17, 3)
+                  .map(
+                    (v, i) =>
+                      `${i ? "L" : "M"}${i * 2} ${20 - ((v - 1) / 11) * 20}`
+                  )
+                  .join("")}
+              />
+            </svg>
+            {c.name}
+          </button>
+        ))}
+      </div>
+      <NumberField
+        label="Decimal places"
+        min={0}
+        max={4}
+        value={digits}
+        onChange={setDigits}
+      />
+      {problem ? (
+        <small role="status" data-error="">
+          {problem}
+        </small>
+      ) : (
+        <small>
+          Gives {filled.slice(0, 5).join(", ")}
+          {filled.length > 5 ? ` … ${filled.at(-1)}` : ""}
+        </small>
+      )}
+      <button
+        className={styles.primary}
+        disabled={!filled.length}
+        onClick={() => {
+          if (
+            change(
+              (current) => fillColumn(current, table.id, column.id, filled),
+              `Filled ${plural(filled.length, "row")}. Ctrl+Z takes it back.`
+            )
+          )
+            onDone()
+        }}
+      >
+        Fill {plural(table.rows.length, "row")}
+      </button>
+    </div>
   )
 }
 
 // ---- The chart -------------------------------------------------------------
+
+/**
+ * Rows that are numbered (levels) are drawn as lines over them. Rows that are
+ * named (enemies, items) have nothing between them, so those are bars, one
+ * column at a time: health and damage do not share a scale.
+ */
+function Chart(props: {
+  table: BalanceTable
+  values: Record<string, Computed>[]
+}) {
+  const { table, values } = props
+  const [first, ...rest] = table.columns
+  const named =
+    rest.length > 0 &&
+    values.some((row) => {
+      const { value } = row[first.id]
+      return typeof value === "string" && value !== ""
+    })
+  const columns = (rest.length ? rest : table.columns).filter(
+    (c) =>
+      values.filter((row) => typeof row[c.id].value === "number").length >
+      (named ? 0 : 1)
+  )
+  if (!columns.length)
+    return (
+      <div className={styles.chart}>
+        <small>
+          Nothing to draw yet. Put numbers in at least two rows of a column
+          {rest.length ? " after the first one" : ""}.
+        </small>
+      </div>
+    )
+  return named ? (
+    <BarChart {...props} columns={columns} />
+  ) : (
+    <LineChart {...props} />
+  )
+}
+
+function BarChart({
+  table,
+  values,
+  columns,
+}: {
+  table: BalanceTable
+  values: Record<string, Computed>[]
+  columns: BalanceColumn[]
+}) {
+  const [picked, setPicked] = useState<string | null>(null)
+  // The last one is most often the answer the others lead up to.
+  const column = columns.find((c) => c.id === picked) ?? columns.at(-1)!
+  const bars = table.rows.map((row, i) => {
+    const { value } = values[i][column.id]
+    return {
+      id: row.id,
+      name: String(values[i][table.columns[0].id].value || `Row ${i + 1}`),
+      value: typeof value === "number" ? value : null,
+    }
+  })
+  const numbers = bars.flatMap((bar) => bar.value ?? [])
+  const low = Math.min(0, ...numbers)
+  const span = Math.max(0, ...numbers) - low || 1
+  return (
+    <div className={styles.chart}>
+      <label className={styles.chartHead}>
+        Compare
+        <select value={column.id} onChange={(e) => setPicked(e.target.value)}>
+          {columns.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <dl className={styles.bars}>
+        {bars.map((bar) => (
+          <div
+            key={bar.id}
+            title={`${bar.name} · ${column.name}: ${bar.value ?? "no number"}`}
+          >
+            <dt>{bar.name}</dt>
+            <dd>
+              <i>
+                {bar.value !== null && (
+                  <b
+                    data-negative={bar.value < 0 ? "" : undefined}
+                    style={{
+                      left: `${((Math.min(0, bar.value) - low) / span) * 100}%`,
+                      width: `${(Math.abs(bar.value) / span) * 100}%`,
+                    }}
+                  />
+                )}
+              </i>
+              <span>{bar.value === null ? "–" : short(bar.value)}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  )
+}
 
 const SLOTS = 4
 const HEIGHT = 200
@@ -608,7 +957,7 @@ const short = (value: number) =>
       })
     : value.toLocaleString("en", { maximumFractionDigits: 2 })
 
-function Chart({
+function LineChart({
   table,
   values,
 }: {
@@ -735,10 +1084,10 @@ function Chart({
           value={growth ? "growth" : "values"}
           onChange={(next) => setGrowth(next === "growth")}
           options={[
-            { value: "values", label: "Values" },
+            { value: "values", label: "Actual numbers" },
             {
               value: "growth",
-              label: "Growth",
+              label: "Growth from the start",
               title:
                 "Each line as a multiple of its first value, to compare how fast they grow",
             },

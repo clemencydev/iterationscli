@@ -1,87 +1,63 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/client"
-import { decode_token, hash_password } from "@/lib/crypt";
+import { passwordProblem, usernameProblem } from "@/lib/account-rules"
+import { body, notConfigured, reply } from "@/lib/api"
+import { hash_password, signed_in_user } from "@/lib/crypt"
+import { checkPassword } from "@/lib/password-check"
 
-interface RequestBody {
-  username?: string;
-  password?: string;
-};
+const UNIQUE_VIOLATION = "23505"
 
+/**
+ * Changes the username, the password or both. An empty field is left alone.
+ * A new password needs the current one with it.
+ */
 export async function PATCH(req: NextRequest) {
+  const missing = notConfigured()
+  if (missing) return missing
+  const user_id = await signed_in_user(req)
+  if (user_id === null) return reply(401, "Sign in to change your account.")
+  const input = await body(req)
   try {
-    const supabase = createClient();
-    
-    const { user_id } = await decode_token(req);
-    const { data, error } = await supabase
-        .from("users")
-        .select("username")
-        .eq("user_id", user_id)
-        .single()
+    const db = createClient()
+    const { data: user, error } = await db
+      .from("users")
+      .select("username")
+      .eq("user_id", user_id)
+      .maybeSingle()
+    if (error) throw error
+    if (!user) return reply(401, "Sign in to change your account.")
 
-    if (error || !data) {
-      return NextResponse.json(
-        { message: "User not found" },
-        { status: 401 }
+    const changes: { username?: string; password?: string } = {}
+    if (input?.username && input.username !== user.username) {
+      const problem = usernameProblem(input.username)
+      if (problem) return reply(400, problem)
+      changes.username = (input.username as string).trim()
+    }
+    if (input?.password) {
+      const problem = passwordProblem(input.password)
+      if (problem) return reply(400, problem)
+      const refused = await checkPassword(
+        req,
+        db,
+        user_id,
+        input.current_password
       )
+      if (refused) return refused
+      changes.password = await hash_password(input.password as string)
     }
-    const { password, username } = await req.json() as RequestBody;
-    console.log("got some update params:", password, username);
+    if (!Object.keys(changes).length)
+      return NextResponse.json({ message: "Nothing to change." })
 
-    if (username){
-      const { data, error } = await supabase
-        .from("users")
-        .select("username")
-        .eq("username", username)
-      if(data?.length == 1){
-        return NextResponse.json(
-          { message: "Username is already taken" },
-          { status: 400 }
-        )
-      } else if(error) {
-        console.error("Could not PATCH user's username:", error);
-        return NextResponse.json(
-          { message: "Could not update your username", error: error },
-          { status: 400 }
-        )
-      }else{
-        const { data: data2 , error: error2 } = await supabase
-          .from("users")
-          .update({ username })
-          .eq("user_id", user_id)
-        if(error2){
-
-          console.error("Could not CHANGE user's username:", error2);
-          return NextResponse.json(
-            { message: "Could not update your username", error: error2 },
-            { status: 400 }
-          )
-        }
-      }
-    }
-
-    if (password){
-      const password_hash = await hash_password(password);
-      const { data, error } = await supabase
-        .from("users")
-        .update({ password: password_hash})
-        .eq("user_id", user_id);
-      if (error){ 
-          console.error("Could not CHANGE user's password:", error);
-          return NextResponse.json(
-            { message: "Could not update your password", error },
-            { status: 400 }
-          )
-      }
-    }
-    return NextResponse.json(
-      { message: "Sucessfully updated your information" }
-    );
-  }
-  catch (error) {
-    console.error("Error In GET update-user route:", error)
-    return NextResponse.json(
-      { message: "Error with retrival inside of the server" },
-      { status: 500 }
-    )
+    const { error: failed } = await db
+      .from("users")
+      .update(changes)
+      .eq("user_id", user_id)
+    if (failed?.code === UNIQUE_VIOLATION)
+      return reply(409, "That username is taken. Try another one.")
+    if (failed) throw failed
+    return NextResponse.json({ message: "Your account was updated." })
+  } catch (error) {
+    console.error("PATCH /api/auth/update-user failed:", error)
+    return reply(500, "Could not update your account right now. Please try again.")
   }
 }

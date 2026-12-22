@@ -1,6 +1,6 @@
 "use client"
 
-// The feature map: what the game will have, before it is code. Every feature
+// The feature map: what the project is made of, before it exists. Every feature
 // is a node; a line from one to another means the first has to exist before
 // the second. Dragging, linking and arranging happen on the map, and the
 // tickets and assets a feature needs are in the panel beside it.
@@ -30,10 +30,8 @@ import {
   type FeatureStatus,
   type NeedKind,
 } from "@/lib/features"
-import type { GameKind } from "@/lib/game-template"
-import { startGame } from "@/lib/game-template"
+import { fileKind } from "@/lib/files"
 import {
-  Choice,
   plural,
   Section,
   TextField,
@@ -463,9 +461,7 @@ export default function FeatureMap(props: Props) {
                 />
               ))}
             </div>
-            {!features.length && (
-              <Empty w={w} change={change} onCreate={() => create()} />
-            )}
+            {!features.length && <Empty onCreate={() => create()} />}
           </div>
         </div>
         {features.length > 0 && (
@@ -635,7 +631,7 @@ function Overview({
   const ideas = inState("idea")
   return (
     <>
-      <Section title="The game" count={`${Math.round(total * 100)}%`}>
+      <Section title="The project" count={`${Math.round(total * 100)}%`}>
         <div className={styles.row}>
           {STATES.map((state) => (
             <button
@@ -651,7 +647,9 @@ function Overview({
           ))}
         </div>
       </Section>
-      {now.length > 0 && <Section title="Build now">{list(now)}</Section>}
+      {now.length > 0 && (
+        <Section title="Can be worked on now">{list(now)}</Section>
+      )}
       {blocked.length > 0 && (
         <Section title="Waiting" count={blocked.length}>
           {list(blocked)}
@@ -660,7 +658,7 @@ function Overview({
       {ideas.length > 0 && (
         <Section title="Ideas" count={ideas.length}>
           <p>
-            These have no tickets or assets yet, so there is nothing to measure.
+            These have no tickets or files yet, so there is nothing to measure.
           </p>
           {list(ideas)}
         </Section>
@@ -680,7 +678,18 @@ function Overview({
 
 /** The files that could fill a need, best guesses only. */
 function candidates(w: Workspace, need: AssetNeed) {
-  const fits: Record<NeedKind, string[]> = {
+  if (
+    need.kind === "image" ||
+    need.kind === "video" ||
+    need.kind === "document"
+  ) {
+    const kinds =
+      need.kind === "document" ? ["pdf", "text", "other"] : [need.kind]
+    return (w.files ?? [])
+      .filter((f) => kinds.includes(fileKind(f.mime, f.name)))
+      .toSorted((a, b) => a.name.localeCompare(b.name))
+  }
+  const fits: Record<typeof need.kind, string[]> = {
     model: ["model"],
     animation: ["model", "sprite"],
     sprite: ["sprite", "texture"],
@@ -717,7 +726,7 @@ function Details({
 }) {
   const [task, setTask] = useState("")
   const [need, setNeed] = useState("")
-  const [kind, setKind] = useState<NeedKind>("sprite")
+  const [kind, setKind] = useState<NeedKind>("image")
   const name = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!naming) return
@@ -746,7 +755,7 @@ function Details({
           <button
             className={styles.remove}
             aria-label="Close"
-            title="Back to the whole game"
+            title="Back to the whole project"
             onClick={() => onSelect(null)}
           >
             ×
@@ -754,7 +763,7 @@ function Details({
         </div>
         <textarea
           aria-label="What it is"
-          placeholder="What does the player get? One or two sentences."
+          placeholder="What is it, and who is it for? One or two sentences."
           value={feature.summary ?? ""}
           onChange={(e) => update({ summary: e.target.value })}
         />
@@ -855,7 +864,7 @@ function Details({
       </Section>
 
       <Section
-        title="Assets it needs"
+        title="Files it needs"
         count={
           feature.assets.length
             ? `${feature.assets.filter((n) => needFile(w, n)).length}/${feature.assets.length}`
@@ -935,7 +944,7 @@ function Details({
           }}
         >
           <select
-            aria-label="Kind of asset"
+            aria-label="Kind of file"
             value={kind}
             onChange={(e) => setKind(e.target.value as NeedKind)}
           >
@@ -946,8 +955,8 @@ function Details({
             ))}
           </select>
           <input
-            aria-label="Asset it needs"
-            placeholder="Dash sound"
+            aria-label="File it needs"
+            placeholder="Icon, script, sound…"
             value={need}
             onChange={(e) => setNeed(e.target.value)}
           />
@@ -1010,67 +1019,19 @@ function Details({
 
 // ---- Nothing yet -----------------------------------------------------------
 
-function Empty({
-  w,
-  change,
-  onCreate,
-}: {
-  w: Workspace
-  change: Change
-  onCreate: () => void
-}) {
-  const [name, setName] = useState("")
-  const [kind, setKind] = useState<GameKind>("2d")
+function Empty({ onCreate }: { onCreate: () => void }) {
   return (
     <div className={styles.mapEmpty} onPointerDown={(e) => e.stopPropagation()}>
-      <form
-        className={styles.empty}
-        onDoubleClick={(e) => e.stopPropagation()}
-        onSubmit={(e) => {
-          e.preventDefault()
-          change(
-            (current) => startGame(current, name, kind).workspace,
-            "Your game is set up. Ctrl+Z takes it all back."
-          )
-        }}
-      >
-        <h1>What will the game have?</h1>
+      <div className={styles.empty}>
+        <h1>Nothing on the map yet</h1>
         <span>
-          Put every feature on the map before you code it, say what each one
-          needs, and see what can be built now. Start with the usual first six,
-          plus asset folders, labels, a design document and a balance table.
+          Double-click anywhere to put down the first part of your project, then
+          drag from its arrow to add what comes next.
         </span>
-        <div className={styles.row}>
-          <input
-            aria-label="Name of the game"
-            placeholder="Name of the game"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <Choice
-            label="Kind of game"
-            value={kind}
-            onChange={setKind}
-            options={[
-              { value: "2d", label: "2D" },
-              { value: "3d", label: "3D" },
-            ]}
-          />
-          <button
-            type="submit"
-            className={styles.primary}
-            disabled={!name.trim()}
-          >
-            Set up my game
-          </button>
-        </div>
-        <button type="button" className={styles.quiet} onClick={onCreate}>
-          Or start with one empty feature
+        <button type="button" className={styles.primary} onClick={onCreate}>
+          + Add the first one
         </button>
-        {w.tasks.length > 0 && (
-          <small>Nothing you already have is changed.</small>
-        )}
-      </form>
+      </div>
     </div>
   )
 }

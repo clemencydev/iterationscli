@@ -1,12 +1,13 @@
 # iterationscli
 
-A workspace for planning and building a game: a feature map, a scene builder, an
-asset viewer and balance tables beside a terminal, task board and whiteboard.
+A workspace for planning and building a project: a feature map, task board,
+whiteboard, tables and terminal, with a scene builder and asset viewer for games.
 Next.js 16, React 19, Tailwind 4, three.js.
 
 - `/` — marketing page and the entry terminal (Ctrl+Y)
-- `/alpha` — the workspace: feature map, scene builder, assets, balance, terminal, task board, whiteboard, files, annotate, LaTeX, statistics, incoming, history, customize
+- `/alpha` — the workspace: feature map, scene builder, assets, tables, terminal, task board, whiteboard, files, annotate, LaTeX, statistics, incoming, history, customize
 - `/dashboard` — the signed-in account board
+- `/account` — username, password, sign out and deleting the account
 
 ## Develop
 
@@ -26,6 +27,10 @@ account and no backend. When Supabase is configured **and** you are signed in,
 the same workspace is also mirrored to your account through
 `/api/kamako/workspace`, and picked up on other devices. The status bar says
 which mode is active.
+
+When an account already holds a workspace, signing in opens that one; work
+already in the browser is never sent over it, but kept under Customize → Your
+data (`lib/sync.ts`). Tabs of the same browser follow each other's changes.
 
 Imported files are different: only their descriptions (name, folder, ticket,
 annotation) live in the workspace. Their contents stay in the browser they were
@@ -52,6 +57,10 @@ Nothing is required to run locally. To turn on accounts and sync:
 Restart the dev server after changing them. Sign up from the entry terminal
 (`register`), open `/alpha`, and the status bar switches to "synced to your
 account".
+
+Run `supabase/schema.sql` again after pulling changes to it; it is safe to
+re-run. Sessions last a week. Ten failed sign-ins for a username from one
+address pause it for 15 minutes (`lib/rate-limit.ts`).
 
 All Supabase access happens in server routes (`app/api/auth/*`,
 `app/api/kamako/*`) through `lib/supabase/client.ts`; `lib/supabase/env.ts`
@@ -82,17 +91,21 @@ workspace's accent color.
   "Done"`, `node connect|disconnect|color|rename|delete`. `progress` prints
   all of it. The arithmetic is in `lib/progress.ts`.
 
-## Making a game
+## Setting up a project
 
-`game new "Name" [2d|3d]`, or the form on an empty feature map, sets a game up:
-folders, board columns, starter features, a design document and a balance table.
-One Ctrl+Z takes it all back.
+`project new "Name" [general|app|2d|3d]` in the terminal sets a project up: folders, a review column, labels, starter features and a
+document to plan in. Games (`2d`, `3d`, or `game new`) also get a table of enemies.
+The starters are data in `lib/project-template.ts`. One Ctrl+Z takes it all back.
+
+The sidebar can be dragged into any order, and views nobody uses put away under
+Hidden (`lib/sidebar.ts`, kept per browser; also in Customize).
+
 
 - **Feature map** (`components/alpha/FeatureMap.tsx`, `lib/features.ts`): what
-  the game needs and what comes first. Drag from a feature's arrow to the one
+  the project needs and what comes first. Drag from a feature's arrow to the one
   that needs it; a circle is refused. A feature is *ready* when everything
   before it is done, and *done* when its tickets are and no asset it needs is
-  missing. `feature next` lists what can be built now.
+  missing. `feature next` lists what can be worked on now.
 - **Assets** (`components/alpha/AssetView.tsx`, `lib/assets.ts`): the models,
   sprites, textures and sounds in Files.
   - Models (`ModelStage.tsx`): GLB, glTF, FBX, OBJ, STL and PLY, with their
@@ -112,9 +125,10 @@ One Ctrl+Z takes it all back.
   models. One unit is a metre. Exports a `.glb` (to Files or as a download) or
   JSON with every position. It is for layout, not a replacement for an engine's
   editor: no physics, scripts or lighting.
-- **Balance** (`components/alpha/BalanceView.tsx`, `lib/balance.ts`): tables with
-  formulas (`damage * attacks_per_second`), columns filled along a curve, and a
-  chart. Imports CSV; exports JSON or CSV.
+- **Tables** (`components/alpha/BalanceView.tsx`, `lib/balance.ts`; it was called
+  Balance, and still is in saved data): each column is typed in, calculated
+  (`damage * attacks_per_second`) or filled in steps. The chart draws lines over
+  numbered rows (levels) and bars over named ones (enemies). Imports CSV; exports JSON or CSV.
 - **Playtests** (`lib/playtest.ts`): in Annotate, "→ Ticket" beside a comment on
   a recording makes a ticket with that frame attached and a button back to the
   moment.
@@ -215,7 +229,8 @@ elsewhere. `shell powershell|bash|zsh|auto` overrides that per device.
 
 - **Commands** act on the workspace, not the machine: `board` (or `ls`),
   `task new|show|open|move|done|rename|comment`, `find`, `cd <view>`, `stats`,
-  `log`, `revert`, `inbox`, `merge`. `help` lists them all. They live in
+  `log`, `revert`, `inbox`, `merge`. `help` lists its sections, `help board`
+  or `help task` prints one, `help all` everything. They live in
   `execute` in `lib/alpha.ts`; `cd board` keeps the terminal and shows the
   board beside it.
 - **Keys**: Tab completes commands, subcommands and arguments (again to
@@ -242,7 +257,8 @@ each view is on screen at most once, and the layout is remembered per device.
   new pane asks what to open. `close <view>` and `only` take panes away.
 - **Resize**: drag the divider between two panes, or focus it and use the
   arrow keys; double-click evens it out.
-- **Move around**: F6 goes to the next pane, X closes the one you are in.
+- **Move around**: Ctrl+Shift+U goes to the next open tab (or pane, on a split
+  screen), F6 goes to the next pane, X closes the one you are in.
 - **Arrow keys select instead of scrolling**: on the task board they walk the
   tickets (Enter opens, Space completes, Shift+←/→ moves a column); on the
   whiteboard they walk the items and show the selected item's ID.

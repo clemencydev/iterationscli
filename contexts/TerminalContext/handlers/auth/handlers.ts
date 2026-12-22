@@ -20,10 +20,7 @@ export const LoginHandler: CommandHandler = ({ router }) => {
   router?.push("/auth/sign-in")
 }
 
-export const SettingHandler: CommandHandler = ({ setTerminalState }) => {
-  setTerminalState((prev) => ({
-    ...prev,
-    showUserSettings: !prev.showUserSettings
-  }) )
+export const SettingHandler: CommandHandler = ({ router }) => {
+  router?.push("/account")
 }
 

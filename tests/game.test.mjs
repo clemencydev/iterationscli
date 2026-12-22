@@ -83,7 +83,7 @@ import {
   snapTo,
   updateSceneObject,
 } from "../lib/scene.ts"
-import { startGame } from "../lib/game-template.ts"
+import { PROJECT_KINDS, startProject } from "../lib/project-template.ts"
 
 const file = (w, name, extra = {}) =>
   addFile(w, { name, mime: "", size: 10, blob: `blob-${name}`, ...extra })
@@ -589,7 +589,7 @@ test("a rendered thumbnail counts as used, so it is not cleaned away", () => {
 test("a new game sets up a workspace without touching what is there", () => {
   let w = addTask(initialWorkspace(), "Mine")
   w = addFeature(w, "My feature").workspace
-  const made = startGame(w, "Cave", "3d")
+  const made = startProject(w, "Cave", "3d")
   const next = made.workspace
   assert.deepEqual(next.tasks, w.tasks)
   assert.deepEqual(
@@ -602,18 +602,45 @@ test("a new game sets up a workspace without touching what is there", () => {
   )
   assert.equal(next.scenes.length, 1)
   // Twice over it makes a second game, not a mess.
-  const twice = startGame(next, "Cave", "2d")
+  const twice = startProject(next, "Cave", "2d")
   assert.equal(twice.name, "Cave 2")
   assert.equal(twice.workspace.columns.length, 4)
   assert.equal(twice.workspace.labels.length, next.labels.length)
   assert.deepEqual(
-    startGame(
+    startProject(
       initialWorkspace(),
       "A <b>",
       "2d"
     ).workspace.objects[0].html.slice(0, 22),
     "<h1>A &lt;b&gt;</h1><h"
   )
+})
+
+test("every kind of project starts with a map that has no dead ends", () => {
+  for (const value of PROJECT_KINDS) {
+    const { workspace: w } = startProject(initialWorkspace(), "Thing", value)
+    const game = value === "2d" || value === "3d"
+    assert.equal(w.features.length, 6)
+    // Features only wait for ones listed before them, so every link is real.
+    for (const f of w.features) assert.ok(f.after.every(Boolean), f.name)
+    assert.ok(w.columns.includes(game ? "Playtest" : "Review"))
+    assert.equal(w.columns.at(-1), "Done")
+    assert.equal(w.tables?.length ?? 0, game ? 1 : 0)
+    assert.equal(w.scenes?.length ?? 0, value === "3d" ? 1 : 0)
+    assert.equal(w.objects.length, 1)
+  }
+})
+
+test("project new takes any kind and game new only games", () => {
+  const run = (line) => execute(initialWorkspace(), line).workspace
+  assert.ok(run('project new "Zine"').columns.includes("Review"))
+  assert.ok(run('project new "Shop" app').labels.some((l) => l.name === "Backend"))
+  assert.ok(run('project new "Cave" 2d').folders.some((f) => f.name === "Sprites"))
+  assert.equal(run('game new "Cave"').scenes.length, 1)
+  // A name on its own is a name, even when it is also a kind.
+  assert.equal(run("project new app").folders[0].name, "app")
+  assert.throws(() => run("game start"), /2d\|3d/)
+  assert.throws(() => run("project new"), /needs a name/)
 })
 
 test("the terminal builds a feature map", () => {
@@ -664,7 +691,7 @@ test("the terminal opens assets, scenes and tables", () => {
     w.scenes[0].objects.map((o) => o.name),
     ["Crate", "hero"]
   )
-  run("balance new Enemies")
+  run("table new Enemies")
   const saved = run("balance export Enemies csv").save
   assert.equal(saved.name, "Enemies.csv")
   assert.match(saved.content, /^Level,Health,Damage\n1,,/)

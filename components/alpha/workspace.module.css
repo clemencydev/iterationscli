@@ -219,32 +219,6 @@
   font-size: 13px;
   font-weight: 400;
 }
-.workspaceName {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid var(--line);
-  padding: 10px;
-  font-size: 11px;
-  border-radius: var(--radius);
-}
-.shell .workspaceName small {
-  display: block;
-  font-size: 9px;
-  letter-spacing: 1px;
-  margin-top: 2px;
-}
-.avatar {
-  background: var(--muted);
-  color: var(--alpha-accent);
-  border: 1px solid var(--line);
-  width: 29px;
-  height: 29px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--radius);
-  flex-shrink: 0;
-}
 .navLabel {
   color: var(--dim);
   font-size: 9px;
@@ -270,6 +244,18 @@
   border-color: transparent;
   color: var(--foreground);
 }
+/* A view's icon, in tabs, menus and the sidebar. */
+.viewIcon {
+  display: inline-block;
+  width: 1.25em;
+  height: 1.25em;
+  flex-shrink: 0;
+  vertical-align: -0.25em;
+}
+.sidebar nav .viewIcon {
+  width: 17px;
+  height: 17px;
+}
 .sidebar nav button > span {
   width: 17px;
   font-size: 15px;
@@ -286,20 +272,86 @@
   border-color: var(--line);
   box-shadow: inset 2px 0 0 var(--alpha-accent);
 }
-.sidebar nav .activeNav > span {
+.sidebar nav .activeNav > .viewIcon {
   color: var(--alpha-accent);
 }
+/* A view in the sidebar, with the button that hides it. */
+.navItem {
+  position: relative;
+  display: grid;
+}
+.navItem[data-dragged] {
+  opacity: 0.45;
+}
+.navItem[data-drop]::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: -2px;
+  height: 2px;
+  background: var(--alpha-accent);
+  pointer-events: none;
+}
+.navItem[data-drop="after"]::after {
+  top: auto;
+  bottom: -2px;
+}
+.shell .sidebar nav .navHide {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  translate: 0 -50%;
+  padding: 0;
+  width: 22px;
+  height: 22px;
+  justify-content: center;
+  opacity: 0;
+}
+.navItem:hover .navHide,
+.shell .sidebar nav .navHide:focus-visible {
+  opacity: 1;
+}
+/* The count of an item makes room for the button. */
+.navItem:hover small {
+  margin-right: 18px;
+}
+.shell .sidebar nav .navHidden {
+  margin-top: 14px;
+  font-size: 11px;
+}
+.shell .sidebar nav .navHidden[data-drop] {
+  border: 1px dashed var(--alpha-accent);
+  color: var(--foreground);
+}
+.sidebarChoices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px 16px;
+}
+.sidebarChoices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .sidebarBottom {
+  display: flex;
+  justify-content: flex-end;
   margin-top: auto;
   padding: 26px 8px 0;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--dim);
 }
-.sidebarBottom p {
-  margin: 12px 0 2px;
+.sidebarBottom a {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+  text-decoration: none;
 }
-.sidebarBottom > span:last-child {
-  font-size: 9px;
+.sidebarBottom a:hover {
+  color: var(--foreground);
+  text-decoration: underline;
 }
 .onlineDot {
   display: inline-block;
@@ -755,6 +807,23 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+}
+.columnTasks {
+  max-height: clamp(180px, 48dvh, 520px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dim) transparent;
+  /* Leave room for the keyboard cursor outline around the first and last cards. */
+  margin-inline: -3px;
+  padding: 3px;
+  scroll-padding-block: 3px;
+}
+.columnTasks:focus-visible {
+  outline: 1px solid var(--alpha-accent);
+  outline-offset: 1px;
+}
+.columnTasks .ticket:last-child {
+  margin-bottom: 0;
 }
 .column .inlineForm > input[name="title"] {
   min-width: 7em;
@@ -1306,7 +1375,6 @@
     font-size: 16px;
     margin-bottom: 0;
   }
-  .workspaceName,
   .navLabel,
   .sidebarBottom {
     display: none;
@@ -1324,6 +1392,12 @@
     font-size: 11px;
     padding: 6px 10px;
     gap: 6px;
+  }
+  .shell .sidebar nav .navHide {
+    display: none;
+  }
+  .shell .sidebar nav .navHidden {
+    margin-top: 0;
   }
   .shell .sidebar nav .activeNav {
     box-shadow: inset 0 -2px 0 var(--alpha-accent);

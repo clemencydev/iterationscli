@@ -54,6 +54,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       configured: true,
       signedIn: true,
+      // Lets a browser tell whose workspace its own copy came from.
+      account: who.user_id,
       workspace: data?.data ?? null,
       updated_at: data?.updated_at ?? null,
     })

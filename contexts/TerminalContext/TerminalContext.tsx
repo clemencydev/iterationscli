@@ -2,7 +2,6 @@
 
 import { createContext, useCallback, useEffect, useState } from "react"
 import type { TerminalContextValue } from "@/types/terminal"
-import UserSettings from "@/components/auth/UserSettings"
 import dynamic from "next/dynamic"
 import { usePathname, useRouter } from "next/navigation"
 
@@ -11,7 +10,6 @@ const EntryTerminal = dynamic(() => import("@/components/EntryTerminal"), { ssr:
 
 export const TerminalContext = createContext<TerminalContextValue>({
   history: "",
-  showUserSettings: false,
   active: false,
 })
 
@@ -25,7 +23,6 @@ export default function TerminalContextProvider({
   const [terminalState, setTerminalState] = useState<TerminalContextValue>({
     active: false,
     history: "",
-    showUserSettings: false,
   })
   const [history, setHistory] = useState<string[]>([])
   const changeTerminalActive = useCallback((active?: boolean) => {
@@ -63,30 +60,17 @@ export default function TerminalContextProvider({
         changeTerminalActive,
       }}
     >
-      {((signIn && !terminalState.showUserSettings) || terminalState.active) && (
+      {(signIn || terminalState.active) && (
         <EntryTerminal
           key={signIn ? "login" : "menu"}
           startAtLogin={signIn}
           close={() => changeTerminalActive(false)}
-          openSettings={() =>
-            setTerminalState((prev) => ({
-              ...prev,
-              active: false,
-              showUserSettings: true,
-            }))
-          }
           history={history}
           remember={(command) =>
             setHistory((prev) => [...prev, command].slice(-100))
           }
         />
       )}
-      <UserSettings
-        open={terminalState.showUserSettings}
-        setOpen={(open) =>
-          setTerminalState((prev) => ({ ...prev, showUserSettings: open }))
-        }
-      />
       {children}
     </TerminalContext.Provider>
   )

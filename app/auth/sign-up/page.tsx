@@ -25,7 +25,6 @@ function SignUpPage() {
     e: React.FormEvent<HTMLFormElement>
   ) => {
     e.preventDefault();
-    console.log("i made it eher");
     if (miniTerminalCommand !== 'create terminal') {
       alert('Type create terminal to continue');
       return;
@@ -35,7 +34,8 @@ function SignUpPage() {
     try {
       const { error } = await authClient.SignUpWithPassword({ password, username });
       if (error) {
-        console.log("Could not sign in:", error);
+        alert(error);
+        return;
       }
 
       await checkSession?.();

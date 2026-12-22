@@ -1,89 +1,50 @@
-import { decode_token } from "@/lib/crypt";
-import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/client";
-import { col } from "motion/react-client";
+import { NextRequest, NextResponse } from "next/server"
+import { createClient } from "@/lib/supabase/client"
+import { notConfigured, reply } from "@/lib/api"
+import { signed_in_user } from "@/lib/crypt"
 
-// CRUD
-// POST IS CREATE
-// GET IS READ
-// PUT/PATCH IS UPDATE
-// DELTE IS DELETE
-
+/** The signed-in account's board, with its columns and their tickets. */
 export async function GET(req: NextRequest) {
+  const missing = notConfigured()
+  if (missing) return missing
+  const user_id = await signed_in_user(req)
+  if (user_id === null) return reply(401, "Sign in to see your board.")
   try {
-    // first we must decode the user's token to retrive their user_id 
-    // const data = { message: "data obtained", data: { board_id: 2, board_name: "testboard", columns: [] } }
-    // return NextResponse.json(data)
-    //Getting the user from the auth system
-    /*const authRes = await fetch("/api/auth/authenticate", {
-        method: "GET",
-        headers: req.headers
-    })
-
-    if (!authRes.ok) //this means if there is no 200
-    {
-        return NextResponse.json(
-            { message: "Unauthrized" },
-            { status: 401 }
-        )
-    }
-
-    const authData = await authRes.json()
-    const userID = authData.userId ?? authData.username;*/
-
-    //Creating a supabase client
-    const { user_id } = await decode_token(req);
-    const supabase = createClient();
-    //Users are only allowed one board so we will get one board
-    const { data: board, error: boardError } = await supabase
+    const db = createClient()
+    // An account has one board.
+    const board = await db
       .from("boards")
       .select("*")
       .eq("user_id", user_id)
-      .single();
-    // This means that from the table boards select all the boards tied to the userid and return it in a single line
-
-    if (boardError || !board) {
-      return NextResponse.json(
-        { message: "Board Not Found" },
-        { status: 404 }
-      )
-    }
-    //If there is a board error or there is no board data, return a json response 404
-    //Gets all the columns tied to a board
-    const { data: columns } = await supabase
+      .order("board_id")
+      .limit(1)
+      .maybeSingle()
+    if (board.error) throw board.error
+    if (!board.data) return reply(404, "Board not found.")
+    const columns = await db
       .from("columns")
       .select("*")
-      .eq("board_id", board.board_id);
-
-    //This is getting all tickets that belong to a set of columns 
-    const { data: tickets } = await supabase
+      .eq("board_id", board.data.board_id)
+      .order("created_at")
+    if (columns.error) throw columns.error
+    const tickets = await db
       .from("tickets")
       .select("*")
-      .in("column_id", (columns ?? []).map((c) => c.column_id))
-
-    const structuredBoard = {
-      ...board,
-      columns: (columns ?? []).map((col) => ({
-        ...col,
-        tickets: (tickets ?? []).filter(
-          (ticket) => ticket.column_id === col.column_id
-        ),
-      })),
-    }
-    console.log(columns, tickets, structuredBoard)
-
-
+      .in("column_id", columns.data.map((c) => c.column_id))
+      .order("created_at")
+    if (tickets.error) throw tickets.error
     return NextResponse.json({
       message: "data obtained",
-      data: structuredBoard,
+      data: {
+        ...board.data,
+        columns: columns.data.map((column) => ({
+          ...column,
+          tickets: tickets.data.filter((t) => t.column_id === column.column_id),
+        })),
+      },
     })
-
   } catch (error) {
-    console.error("Serverside exception occurred in GET kamako:", error);
-
-    return NextResponse.json(
-      { message: "Sever error retrieving kamako:" },
-      { status: 500 }
-    )
+    console.error("GET /api/kamako failed:", error)
+    return reply(500, "Could not load your board.")
   }
 }

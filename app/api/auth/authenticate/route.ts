@@ -1,44 +1,24 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/client"
-import { jwtVerify } from "jose"
-import { decode_token } from "@/lib/crypt";
+import { notConfigured, reply } from "@/lib/api"
+import { signed_in_user } from "@/lib/crypt"
 
-const key = new TextEncoder().encode(process.env.JWT_SECRET || '');
-
+// Who is signed in. Nobody being signed in is an ordinary answer, not a
+// failed request: { username: null }.
 export async function GET(req: NextRequest) {
-  try{
-    const supabase = createClient();
-
-    const { user_id } = await decode_token(req);
-
-    if(!user_id) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 })
-    }
-
-    const user_result = await supabase
-                          .from("users")
-                          .select("username")
-                          .eq("user_id", user_id)
-                          .single()
-
-    if (user_result.error){
-      return NextResponse.json(
-        { message: "Unauthorized could not find user" }, 
-        { status: 401 }
-      )
-    }
-
-    const username = user_result.data?.username;
-    return NextResponse.json(
-      { username },
-      { status: 200 }
-    );
-
-  } catch(error) {
-    console.log("Serverside exception occurred in GET:", error)
-    return NextResponse.json(
-      { message: "Error could not GET user." },
-      { status: 500 }
-    );
+  if (notConfigured()) return NextResponse.json({ username: null })
+  const user_id = await signed_in_user(req)
+  if (user_id === null) return NextResponse.json({ username: null })
+  try {
+    const { data, error } = await createClient()
+      .from("users")
+      .select("username")
+      .eq("user_id", user_id)
+      .maybeSingle()
+    if (error) throw error
+    return NextResponse.json({ username: data?.username ?? null })
+  } catch (error) {
+    console.error("GET /api/auth/authenticate failed:", error)
+    return reply(500, "Could not check who is signed in.")
   }
 }

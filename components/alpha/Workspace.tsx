@@ -1,6 +1,7 @@
 "use client"
 
 import {
+  Fragment,
   useEffect,
   useMemo,
   useRef,
@@ -8,7 +9,25 @@ import {
   type CSSProperties,
   type DragEvent,
   type FormEvent,
+  useCallback,
 } from "react"
+import {
+  RiArtboardLine,
+  RiBarChart2Line,
+  RiBox3Line,
+  RiEqualizerLine,
+  RiFolder3Line,
+  RiFunctions,
+  RiHistoryLine,
+  RiImage2Line,
+  RiInboxArchiveLine,
+  RiKanbanView,
+  RiMarkPenLine,
+  RiMindMap,
+  RiTable2,
+  RiTerminalLine,
+  type RemixiconComponentType,
+} from "@remixicon/react"
 import {
   addColumn,
   addPaletteColor,
@@ -63,7 +82,24 @@ import {
 import { applyFont, readSavedFont, saveFont } from "@/lib/font-client"
 import { WorkspaceCommands } from "@/contexts/TerminalContext/commands"
 import { useCompletion } from "@/hooks/use-completion"
+import { authClient } from "@/lib/authClient"
+import {
+  HIDDEN,
+  isHidden,
+  moveView,
+  readSidebar,
+  SIDEBAR,
+  stepView,
+  toggleHidden,
+  type SidebarGroup,
+} from "@/lib/sidebar"
 import { useWorkspaceSync, type SyncStatus } from "@/hooks/use-workspace-sync"
+import {
+  ASIDE_STORAGE,
+  readAside,
+  writeAside,
+  type SetAside,
+} from "@/lib/sync"
 import type { Sources } from "@/lib/completion"
 import styles from "./workspace.module.css"
 import { useTheme } from "next-themes"
@@ -187,7 +223,7 @@ const names: Record<View, string> = {
   features: "Feature map",
   scene: "Scene builder",
   assets: "Assets",
-  balance: "Balance",
+  balance: "Tables",
   files: "Files",
   annotate: "Annotate",
   latex: "LaTeX",
@@ -196,31 +232,27 @@ const names: Record<View, string> = {
   history: "History",
   settings: "Customize",
 }
-const icons: Record<View, string> = {
-  terminal: ">_",
-  board: "▤",
-  whiteboard: "✳",
-  features: "◆",
-  scene: "▣",
-  assets: "◈",
-  balance: "∿",
-  files: "❏",
-  annotate: "✎",
-  latex: "∑",
-  stats: "▥",
-  inbox: "↓",
-  history: "↶",
-  settings: "◐",
+const icons: Record<View, RemixiconComponentType> = {
+  terminal: RiTerminalLine,
+  board: RiKanbanView,
+  whiteboard: RiArtboardLine,
+  features: RiMindMap,
+  scene: RiBox3Line,
+  assets: RiImage2Line,
+  balance: RiTable2,
+  files: RiFolder3Line,
+  annotate: RiMarkPenLine,
+  latex: RiFunctions,
+  stats: RiBarChart2Line,
+  inbox: RiInboxArchiveLine,
+  history: RiHistoryLine,
+  settings: RiEqualizerLine,
 }
-/** The sidebar: making the game first, then everything around it. */
-const GROUPS: { name: string; views: View[] }[] = [
-  { name: "GAME", views: ["features", "scene", "assets", "balance"] },
-  {
-    name: "WORKSPACE",
-    views: ["terminal", "board", "whiteboard", "files", "annotate"],
-  },
-  { name: "MORE", views: ["stats", "inbox", "history", "latex", "settings"] },
-]
+/** The icon of a view, sized by the text around it. */
+function ViewIcon({ view }: { view: View }) {
+  const Icon = icons[view]
+  return <Icon className={styles.viewIcon} aria-hidden="true" />
+}
 /** Views that fill their pane and do their own scrolling. */
 const FILLING = new Set<View>([
   "features",
@@ -246,8 +278,21 @@ const stamp = (w: WorkspaceData): WorkspaceData => ({
 const SHELL_STORAGE = "iterations:shell"
 const HISTORY_STORAGE = "iterations:history"
 const LAYOUT_STORAGE = "iterations:layout"
+const SIDEBAR_STORAGE = "iterations:sidebar"
 const labelStyle = (label: Label) =>
   ({ "--label": label.color }) as CSSProperties
+
+/** Puts the keyboard inside a pane that is on screen. */
+function enterPane(id: string) {
+  const pane = document.querySelector<HTMLElement>(`[data-pane="${id}"]`)
+  if (!pane) return
+  const target =
+    pane.querySelector<HTMLElement>("#alpha-command") ??
+    pane.querySelector<HTMLElement>("[data-option]") ??
+    pane.querySelector<HTMLElement>("[data-keys]") ??
+    pane
+  target.focus({ preventScroll: true })
+}
 
 export default function Workspace() {
   const { resolvedTheme, setTheme } = useTheme()
@@ -262,7 +307,9 @@ export default function Workspace() {
   useEffect(()=>{
     try {
       const saved=JSON.parse(localStorage.getItem(shortcutStorage)??"{}")
-      if(saved && typeof saved==="object")setBindings(saved)
+      if(saved && typeof saved==="object")
+        // Ctrl+Shift+U switches tabs now, so it is no longer free to choose.
+        setBindings(Object.fromEntries(Object.entries(saved as Record<string,string>).filter(([,key])=>key!=="u")))
     } catch { /* Defaults remain available without storage. */ }
   },[])
   const [ready, setReady] = useState(false)
@@ -290,12 +337,27 @@ export default function Workspace() {
   const lastChange = useRef(0)
   // The views on screen: a tree of panes (lib/panes.ts) and the one the
   // keyboard belongs to. Each view is shown at most once.
+  // A first visit opens on the feature map.
   const [layout, setLayout] = useState<Pane<View>>(() =>
-    leaf<View>("terminal", "main")
+    leaf<View>("features", "main")
   )
   const [focus, setFocus] = useState("main")
   /** A view being dragged from the sidebar, a tab or a pane's bar. */
   const [dragView, setDragView] = useState<View | null>(null)
+  /** Where in the sidebar it would land: before a view, or last in the group. */
+  const [dropAt, setDropAt] = useState<{ group: string; before?: View } | null>(
+    null
+  )
+  const [groups, setGroups] = useState<SidebarGroup[]>(SIDEBAR)
+  const [showHidden, setShowHidden] = useState(false)
+  const arrange = (next: SidebarGroup[]) => {
+    setGroups(next)
+    try {
+      localStorage.setItem(SIDEBAR_STORAGE, JSON.stringify(next))
+    } catch {
+      // The order lasts for this visit only.
+    }
+  }
   /** Share of the width the panes keep when a ticket or docked terminal sits beside them. */
   const [sideRatio, setSideRatio] = useState(0.62)
   /** The view the terminal last `cd`-ed to. */
@@ -311,7 +373,7 @@ export default function Workspace() {
   /** The view the keyboard is in; an empty pane counts as its neighbour. */
   const view: View =
     focused.view ?? panes.find((pane) => pane.view)?.view ?? "terminal"
-  const [tabs, setTabs] = useState<View[]>(["terminal"])
+  const [tabs, setTabs] = useState<View[]>(["features"])
   const [splitTask, setSplitTask] = useState<string | null>(null)
   const [boardCamera, setBoardCamera] = useState({ x: 0, y: 0, zoom: 1 })
   const boardSize = useRef({ width: 1000, height: 600 })
@@ -394,6 +456,11 @@ export default function Workspace() {
           setCommands(
             past.filter((line) => typeof line === "string").slice(-200)
           )
+        setGroups(
+          readSidebar(
+            JSON.parse(localStorage.getItem(SIDEBAR_STORAGE) ?? "null")
+          )
+        )
         const saved: unknown = JSON.parse(
           localStorage.getItem(LAYOUT_STORAGE) ?? "null",
           // Layouts saved before the Whiteboard rename used "canvas".
@@ -429,6 +496,7 @@ export default function Workspace() {
             }),
           },
         ])
+        setAsideList(readAside())
         setReady(true)
       } catch {
         setStorageError(
@@ -438,8 +506,10 @@ export default function Workspace() {
     }, 0)
     return () => clearTimeout(timer)
   }, [])
+  /** The workspace as another tab saved it: not this tab's to save again. */
+  const fromTab = useRef<WorkspaceData | null>(null)
   useEffect(() => {
-    if (!ready) return
+    if (!ready || fromTab.current === w) return
     try {
       localStorage.setItem(STORAGE, JSON.stringify(w))
     } catch {
@@ -455,7 +525,71 @@ export default function Workspace() {
   }, [w, ready])
   // Mirrors the workspace to the signed-in account when Supabase is configured;
   // otherwise this stays "local" and browser storage is the only copy.
-  const sync = useWorkspaceSync(w, ready, setW)
+  const [aside, setAsideList] = useState<SetAside[]>([])
+  /** Opens a workspace that came from elsewhere. Undo must not go back past it. */
+  const adopt = useCallback((next: WorkspaceData) => {
+    past.current = []
+    future.current = []
+    live.current = next
+    setW(next)
+  }, [])
+  const sync = useWorkspaceSync(w, ready, (remote, kept) => {
+    adopt(remote)
+    if (!kept) return
+    setAsideList(readAside())
+    setNotice(
+      "Opened the workspace from your account. What was in this browser is kept under Customize → Your data."
+    )
+  })
+  const [username, setUsername] = useState<string | null>(null)
+  const signedIn = sync === "synced" || sync === "saving"
+  useEffect(() => {
+    if (!signedIn) return
+    let current = true
+    void authClient.GetUser().then(({ user }) => {
+      if (current && user) setUsername(user.username)
+    })
+    return () => {
+      current = false
+    }
+  }, [signedIn])
+  // Follows changes made in another tab. Without this, whichever tab saved
+  // last would write its own older copy over the other's work.
+  useEffect(() => {
+    if (!ready) return
+    const follow = (raw: string | null) => {
+      if (!raw) return
+      try {
+        const saved: unknown = JSON.parse(raw)
+        if (
+          !isWorkspace(saved) ||
+          (saved.updated ?? "") === (live.current.updated ?? "")
+        )
+          return
+        const next = normalizeWorkspace(saved)
+        fromTab.current = next
+        adopt(next)
+      } catch {
+        // Not a workspace: keep what is here.
+      }
+    }
+    // What is stored is always the latest save of any tab, even when it is an
+    // account's workspace that was last changed before this one.
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === STORAGE) follow(localStorage.getItem(STORAGE))
+      if (event.key === ASIDE_STORAGE) setAsideList(readAside())
+    }
+    // A tab restored from the back/forward cache was not told while away.
+    const onShow = (event: PageTransitionEvent) => {
+      if (event.persisted) follow(localStorage.getItem(STORAGE))
+    }
+    window.addEventListener("storage", onStorage)
+    window.addEventListener("pageshow", onShow)
+    return () => {
+      window.removeEventListener("storage", onStorage)
+      window.removeEventListener("pageshow", onShow)
+    }
+  }, [ready, adopt])
   // Shortly after opening, drop stored file contents nothing refers to any
   // more. Only then: during a session a deleted file can still be undone.
   useEffect(() => {
@@ -464,6 +598,8 @@ export default function Workspace() {
       const keep = usedBlobs(live.current)
       for (const earlier of [...past.current, ...future.current])
         for (const key of usedBlobs(earlier)) keep.add(key)
+      for (const { workspace } of readAside())
+        for (const key of usedBlobs(workspace)) keep.add(key)
       void pruneBlobs(keep).catch(() => {})
     }, 8000)
     return () => clearTimeout(timer)
@@ -490,14 +626,7 @@ export default function Workspace() {
     const id = pendingFocus.current
     if (!id) return
     pendingFocus.current = null
-    const pane = document.querySelector<HTMLElement>(`[data-pane="${id}"]`)
-    if (!pane) return
-    const target =
-      pane.querySelector<HTMLElement>("#alpha-command") ??
-      pane.querySelector<HTMLElement>("[data-option]") ??
-      pane.querySelector<HTMLElement>("[data-keys]") ??
-      pane
-    target.focus({ preventScroll: true })
+    enterPane(id)
   })
   useEffect(() => {
     if (terminalOpen && terminalMode === "modal") {
@@ -742,8 +871,42 @@ export default function Workspace() {
       event.dataTransfer.effectAllowed = "move"
       setDragView(dragged)
     },
-    onDragEnd: () => setDragView(null),
+    onDragEnd: () => {
+      setDragView(null)
+      setDropAt(null)
+    },
   })
+  /**
+   * What makes a row of the sidebar somewhere to drop: over its upper half the
+   * view lands before it, over its lower half before the row after it. A
+   * heading has no halves.
+   */
+  const dropProps = (group: string, before?: View, next?: View | null) => {
+    const place = (event: DragEvent<HTMLElement>) => {
+      const box = event.currentTarget.getBoundingClientRect()
+      const row = event.currentTarget.className === styles.navItem
+      const lower = row && event.clientY > box.top + box.height / 2
+      return { group, before: lower ? (next ?? undefined) : before }
+    }
+    return {
+      onDragOver: (event: DragEvent<HTMLElement>) => {
+        if (!dragView) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = "move"
+        const at = place(event)
+        if (dropAt?.group !== at.group || dropAt.before !== at.before)
+          setDropAt(at)
+      },
+      onDrop: (event: DragEvent<HTMLElement>) => {
+        if (!dragView) return
+        event.preventDefault()
+        const at = place(event)
+        arrange(moveView(groups, dragView, at.group, at.before))
+        setDragView(null)
+        setDropAt(null)
+      },
+    }
+  }
   const undo = () => {
     const done = travel("undo")
     setNotice(done ? "Undone. Ctrl+Shift+Z redoes." : "Nothing to undo.")
@@ -1047,6 +1210,30 @@ export default function Workspace() {
       const key=e.key.toLowerCase()
       const scope=e.target.closest<HTMLElement>("[data-scope]")
       const name=e.target.id==="workspace-popup-command"?"terminal":scope?.dataset.scope
+      // Like Alt+Tab: on to the next thing that is open. A terminal window that
+      // floats or is docked beside the panes takes its turn after the tabs.
+      if(e.shiftKey && key==="u"){
+        e.preventDefault()
+        e.stopPropagation()
+        if(e.repeat)return
+        const beside=terminalOpen && terminalMode!=="modal"
+        const inTerminal=e.target.id==="workspace-popup-command" || !!e.target.closest("[data-terminal-window]")
+        if(terminalOpen && !beside)setTerminalOpen(false)
+        // On a split screen it goes round the panes, so nothing on screen is
+        // replaced; with one pane it goes round the tabs.
+        const split=panes.length>1
+        const places=split ? panes.map(pane=>pane.id) : tabs
+        const at=places.indexOf(split ? focused.id : view)
+        if(beside && !inTerminal && at===places.length-1){popupPrompt.current?.focus();return}
+        if(places.length<2 && !terminalOpen){setNotice("Only one tab is open. Open another from the sidebar to switch between them.");return}
+        const next=beside && inTerminal ? 0 : (at+1)%places.length
+        const pane=split ? panes[next].id : (findView(layout,tabs[next])?.id ?? focused.id)
+        if(split)focusPane(pane)
+        else open(tabs[next])
+        // Coming back from the terminal the pane may already be the focused one.
+        requestAnimationFrame(()=>enterPane(pane))
+        return
+      }
       const cycle=!e.shiftKey && (key==="[" || key==="]")
       const close=e.shiftKey && key==="x"
       if(cycle || close){
@@ -1365,15 +1552,42 @@ export default function Workspace() {
   function formText(event: FormEvent<HTMLFormElement>, key: string) {
     return String(new FormData(event.currentTarget).get(key) ?? "").trim()
   }
-  function exportBackup() {
+  function exportBackup(workspace: WorkspaceData = w) {
     const url = URL.createObjectURL(
-      new Blob([JSON.stringify(w, null, 2)], { type: "application/json" })
+      new Blob([JSON.stringify(workspace, null, 2)], {
+        type: "application/json",
+      })
     )
     const a = document.createElement("a")
     a.href = url
     a.download = `iterationscli-${new Date().toISOString().slice(0, 10)}.json`
     a.click()
     URL.revokeObjectURL(url)
+  }
+  /** Swaps in a workspace that was set aside, and sets the current one aside. */
+  function openAside(item: SetAside) {
+    try {
+      writeAside([
+        ...readAside().filter((other) => other.id !== item.id),
+        {
+          id: crypto.randomUUID(),
+          date: new Date().toISOString(),
+          workspace: w,
+        },
+      ])
+    } catch {
+      setNotice("Browser storage is full. Export this workspace first.")
+      return
+    }
+    setAsideList(readAside())
+    commit(normalizeWorkspace(item.workspace))
+    setNotice("Opened. The workspace you had is kept in its place.")
+  }
+  function discardAside(item: SetAside) {
+    if (!window.confirm("Delete this kept workspace? This cannot be undone."))
+      return
+    writeAside(readAside().filter((other) => other.id !== item.id))
+    setAsideList(readAside())
   }
   async function importBackup(file: File) {
     try {
@@ -1460,54 +1674,126 @@ export default function Workspace() {
             <span className={styles.brandSuffix}>cli</span>
           </Link>
         )}
-        <div className={styles.workspaceName}>
-          <span className={styles.avatar}>P</span>
-          <div>
-            Personal workspace
-            <small>
-              {sync === "synced" || sync === "saving"
-                ? "ACCOUNT SYNC"
-                : "LOCAL ALPHA"}
-            </small>
-          </div>
-        </div>
-        <nav aria-label={inPopup ? "Go to view" : "Workspace views"}>
-          {GROUPS.flatMap(({ name, views }) => [
-            <p key={name} className={styles.navLabel}>
-              {name}
-            </p>,
-            ...views.map((tab) => (
-              <button
-                key={tab}
-                className={view === tab ? styles.activeNav : ""}
-                aria-current={view === tab ? "page" : undefined}
-                title={
-                  inPopup ? undefined : "Click to open · drag onto a pane to split"
-                }
-                {...(inPopup ? {} : dragProps(tab))}
-                onClick={() => {
-                  if (inPopup && tab === "files") return setExplorerOpen(true)
-                  open(tab)
-                  if (inPopup) setTerminalOpen(false)
-                }}
-              >
-                <span aria-hidden="true">{icons[tab]}</span>
-                {names[tab]}
-                {tab === "inbox" && w.proposals.length > 0 && (
-                  <small>{w.proposals.length}</small>
+        <nav
+          aria-label={inPopup ? "Go to view" : "Workspace views"}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+              setDropAt(null)
+          }}
+        >
+          {groups.map(({ name, views }) => {
+            const hidden = name === HIDDEN
+            // Hidden is always there to be dropped on while something is dragged.
+            const wanted = hidden && !inPopup && dragView !== null
+            if (!views.length && !wanted) return null
+            const end = dropAt?.group === name && !dropAt.before
+            return (
+              <Fragment key={name}>
+                {hidden ? (
+                  <button
+                    className={styles.navHidden}
+                    aria-expanded={showHidden}
+                    data-drop={end || undefined}
+                    title="Views you put away. They still open from here and with cd."
+                    onClick={() => setShowHidden(!showHidden)}
+                    {...(inPopup ? {} : dropProps(name))}
+                  >
+                    <span aria-hidden="true">{showHidden ? "▾" : "▸"}</span>
+                    {wanted ? "Drop here to hide" : "Hidden"}
+                    <small>{views.length || ""}</small>
+                  </button>
+                ) : (
+                  <p
+                    className={styles.navLabel}
+                    {...(inPopup ? {} : dropProps(name, views[0]))}
+                  >
+                    {name}
+                  </p>
                 )}
-              </button>
-            )),
-          ])}
+                {(!hidden || showHidden) &&
+                  views.map((tab, i) => (
+                    <div
+                      key={tab}
+                      className={styles.navItem}
+                      data-drop={
+                        dropAt?.group === name && dropAt.before === tab
+                          ? "before"
+                          : end && !hidden && i === views.length - 1
+                            ? "after"
+                            : undefined
+                      }
+                      data-dragged={dragView === tab || undefined}
+                      {...(inPopup ? {} : dropProps(name, tab, views[i + 1]))}
+                    >
+                      <button
+                        data-view={tab}
+                        className={view === tab ? styles.activeNav : ""}
+                        aria-current={view === tab ? "page" : undefined}
+                        aria-keyshortcuts={
+                          inPopup ? undefined : "Alt+ArrowUp Alt+ArrowDown"
+                        }
+                        title={
+                          inPopup
+                            ? undefined
+                            : "Drag to reorder (or Alt+↑/↓) · drag onto a pane to split"
+                        }
+                        {...(inPopup ? {} : dragProps(tab))}
+                        onKeyDown={(e) => {
+                          if (inPopup || !e.altKey || !/^Arrow(Up|Down)$/.test(e.key))
+                            return
+                          e.preventDefault()
+                          const next = stepView(
+                            groups,
+                            tab,
+                            e.key === "ArrowUp" ? -1 : 1
+                          )
+                          arrange(next)
+                          // Moved out of sight, the keyboard would lose it.
+                          if (isHidden(next, tab)) setShowHidden(true)
+                          const nav = e.currentTarget.closest("nav")
+                          requestAnimationFrame(() =>
+                            nav
+                              ?.querySelector<HTMLElement>(`[data-view="${tab}"]`)
+                              ?.focus()
+                          )
+                        }}
+                        onClick={() => {
+                          if (inPopup && tab === "files")
+                            return setExplorerOpen(true)
+                          open(tab)
+                          if (inPopup) setTerminalOpen(false)
+                        }}
+                      >
+                        <ViewIcon view={tab} />
+                        {names[tab]}
+                        {tab === "inbox" && w.proposals.length > 0 && (
+                          <small>{w.proposals.length}</small>
+                        )}
+                      </button>
+                      {!inPopup && (
+                        <button
+                          className={styles.navHide}
+                          aria-label={`${hidden ? "Show" : "Hide"} ${names[tab]}`}
+                          title={hidden ? "Show in the sidebar" : "Hide from the sidebar"}
+                          onClick={() => arrange(toggleHidden(groups, tab))}
+                        >
+                          {hidden ? "+" : "−"}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+              </Fragment>
+            )
+          })}
         </nav>
         {!inPopup && (
           <div className={styles.sidebarBottom}>
-            <span className={styles.onlineDot} /> Personal ·{" "}
-            {sync === "synced" || sync === "saving"
-              ? "account sync"
-              : "browser storage"}
-            <p>{VERSION}</p>
-            <span>Built for the work in progress.</span>
+            <Link
+              href="/account"
+              title={username ? "Your account" : "Sign in or make an account"}
+            >
+              {username ?? "Sign in"}
+            </Link>
           </div>
         )}
       </aside>
@@ -2104,80 +2390,87 @@ export default function Workspace() {
                     ⋯
                   </Menu>
                 </div>
-                {visible
-                  .filter((t) => t.column === column)
-                  .map((t) => (
-                    <article
-                      key={t.id}
-                      className={styles.ticket}
-                      data-ticket={t.id}
-                      data-cursor={t.id === boardCursor ? "" : undefined}
-                      onPointerDown={() => setBoardCursor(t.id)}
-                      draggable
-                      onDragStart={(e) =>
-                        e.dataTransfer.setData("text/plain", t.id)
-                      }
-                    >
-                      <div className={styles.ticketTop}>
-                        <span>{t.id.slice(0, 8)}</span>
-                        <input
-                          type="checkbox"
-                          checked={t.done}
-                          aria-label={`Complete ${t.title}`}
-                          onChange={(e) =>
-                            change((w) =>
-                              updateTask(w, t.id, { done: e.target.checked })
-                            )
-                          }
-                        />
-                      </div>
-                      <button
-                        className={`${styles.ticketTitle} ${t.done ? styles.done : ""}`}
-                        onClick={() => setSelected(t.id)}
+                <div
+                  className={styles.columnTasks}
+                  role="region"
+                  aria-label={`Tasks in ${column}`}
+                  tabIndex={0}
+                >
+                  {visible
+                    .filter((t) => t.column === column)
+                    .map((t) => (
+                      <article
+                        key={t.id}
+                        className={styles.ticket}
+                        data-ticket={t.id}
+                        data-cursor={t.id === boardCursor ? "" : undefined}
+                        onPointerDown={() => setBoardCursor(t.id)}
+                        draggable
+                        onDragStart={(e) =>
+                          e.dataTransfer.setData("text/plain", t.id)
+                        }
                       >
-                        {t.title}
-                      </button>
-                      {!!t.checklist?.length && (
-                        <div
-                          className={styles.ticketSteps}
-                          title={`${t.checklist.filter((item) => item.done).length} of ${t.checklist.length} steps · ${Math.round(taskProgress(t) * 100)}%`}
+                        <div className={styles.ticketTop}>
+                          <span>{t.id.slice(0, 8)}</span>
+                          <input
+                            type="checkbox"
+                            checked={t.done}
+                            aria-label={`Complete ${t.title}`}
+                            onChange={(e) =>
+                              change((w) =>
+                                updateTask(w, t.id, { done: e.target.checked })
+                              )
+                            }
+                          />
+                        </div>
+                        <button
+                          className={`${styles.ticketTitle} ${t.done ? styles.done : ""}`}
+                          onClick={() => setSelected(t.id)}
                         >
-                          <i style={{ width: `${taskProgress(t) * 100}%` }} />
-                        </div>
-                      )}
-                      {(t.labels.length > 0 || t.submission !== "none") && (
-                        <div className={styles.badges}>
-                          {t.labels.map((id) => {
-                            const label = w.labels.find((l) => l.id === id)
-                            return label ? chip(label) : null
-                          })}
-                          {t.submission !== "none" && (
-                            <span className={styles.badge}>
-                              {t.submission === "pending"
-                                ? "Not submitted"
-                                : "Submitted"}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                      <div className={styles.ticketFoot}>
-                        <span>
-                          {!!t.checklist?.length &&
-                            `${t.checklist.filter((item) => item.done).length}/${t.checklist.length} steps · `}
-                          {t.comments.length}{" "}
-                          {t.comments.length === 1 ? "comment" : "comments"}
-                        </span>
-                        <button onClick={() => setSelected(t.id)}>
-                          Details ↗
+                          {t.title}
                         </button>
-                      </div>
-                    </article>
-                  ))}
-                {!visible.some((t) => t.column === column) && (
-                  <div className={styles.emptyColumn}>
-                    Room for your next step.
-                  </div>
-                )}
+                        {!!t.checklist?.length && (
+                          <div
+                            className={styles.ticketSteps}
+                            title={`${t.checklist.filter((item) => item.done).length} of ${t.checklist.length} steps · ${Math.round(taskProgress(t) * 100)}%`}
+                          >
+                            <i style={{ width: `${taskProgress(t) * 100}%` }} />
+                          </div>
+                        )}
+                        {(t.labels.length > 0 || t.submission !== "none") && (
+                          <div className={styles.badges}>
+                            {t.labels.map((id) => {
+                              const label = w.labels.find((l) => l.id === id)
+                              return label ? chip(label) : null
+                            })}
+                            {t.submission !== "none" && (
+                              <span className={styles.badge}>
+                                {t.submission === "pending"
+                                  ? "Not submitted"
+                                  : "Submitted"}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <div className={styles.ticketFoot}>
+                          <span>
+                            {!!t.checklist?.length &&
+                              `${t.checklist.filter((item) => item.done).length}/${t.checklist.length} steps · `}
+                            {t.comments.length}{" "}
+                            {t.comments.length === 1 ? "comment" : "comments"}
+                          </span>
+                          <button onClick={() => setSelected(t.id)}>
+                            Details ↗
+                          </button>
+                        </div>
+                      </article>
+                    ))}
+                  {!visible.some((t) => t.column === column) && (
+                    <div className={styles.emptyColumn}>
+                      Room for your next step.
+                    </div>
+                  )}
+                </div>
                 {/* Completion of every ticket in the column: one segment a
                     ticket, each filled as far as that ticket has come. */}
                 <div
@@ -2974,7 +3267,7 @@ export default function Workspace() {
         <h1>Customize your space</h1>
         <div className={styles.panel}>
           <h2>Keyboard shortcuts</h2>
-          <p>Ctrl+[ and Ctrl+] cycle tabs. Ctrl+Shift+X closes the focused tab. F6 cycles panes.</p>
+          <p>Ctrl+Shift+U moves the keyboard to the next open tab, or the next pane on a split screen. Ctrl+[ and Ctrl+] step back and forward. Ctrl+Shift+X closes the focused tab. F6 cycles panes.</p>
           <p>Choose a Ctrl+Shift shortcut for each focused tool on this device.</p>
           {Object.entries(actions).map(([name,label])=>(
             <label key={name} className={styles.fieldRow}>{label}
@@ -2984,10 +3277,34 @@ export default function Workspace() {
                 try {localStorage.setItem(shortcutStorage,JSON.stringify(next))}catch{/* Session only */}
               }}>
                 <option value="">Off</option>
-                {Array.from("abcdefgijklnopqrstuvw").map(k=><option key={k} value={k}>Ctrl+Shift+{k.toUpperCase()}</option>)}
+                {Array.from("abcdefgijklnopqrstvw").map(k=><option key={k} value={k}>Ctrl+Shift+{k.toUpperCase()}</option>)}
               </select>
             </label>
           ))}
+        </div>
+        <div className={styles.panel}>
+          <h2>Sidebar</h2>
+          <p className={styles.muted}>
+            Drag the views in the sidebar into any order. Untick what you do not
+            use and it moves under Hidden at the bottom. Kept on this device.
+          </p>
+          <div className={styles.sidebarChoices}>
+            {SIDEBAR.flatMap((group) => group.views).map((v) => (
+              <label key={v}>
+                <input
+                  type="checkbox"
+                  checked={!isHidden(groups, v)}
+                  onChange={() => arrange(toggleHidden(groups, v))}
+                />
+                {names[v]}
+              </label>
+            ))}
+          </div>
+          <div className={styles.actions}>
+            <button onClick={() => arrange(SIDEBAR)}>
+              Back to the usual order
+            </button>
+          </div>
         </div>
         <div className={styles.panel}>
           <h2>Site theme</h2>
@@ -3284,11 +3601,12 @@ export default function Workspace() {
             {sync === "synced" || sync === "saving" || sync === "error"
               ? "Saved in this browser and synced to your account. Sign in on another device to pick up where you left off."
               : sync === "signed-out"
-                ? "Stored in this browser on this device. Sign in from the home page to sync this workspace to your account."
+                ? "Stored in this browser on this device. Sign in to sync this workspace to your account."
                 : "Stored in this browser on this device. No account or cloud sync is required. Export backups before clearing browser data."}
           </p>
           <div className={styles.actions}>
-            <button onClick={exportBackup}>Export workspace JSON ↓</button>
+            <button onClick={() => exportBackup()}>Export workspace JSON ↓</button>
+            <Link href="/account">{username ? "Your account" : "Sign in"}</Link>
             <label className={styles.fileButton}>
               Restore from backup…
               <input
@@ -3302,6 +3620,27 @@ export default function Workspace() {
               />
             </label>
           </div>
+          {aside.length > 0 && (
+            <>
+              <h3>Kept from this browser</h3>
+              <p className={styles.muted}>
+                Work that was here when a different workspace was opened.
+              </p>
+              {aside.map((item) => (
+                <div key={item.id} className={styles.actions}>
+                  <span>
+                    {new Date(item.date).toLocaleString()} ·{" "}
+                    {item.workspace.tasks.length} tasks
+                  </span>
+                  <button onClick={() => openAside(item)}>Open</button>
+                  <button onClick={() => exportBackup(item.workspace)}>
+                    Export ↓
+                  </button>
+                  <button onClick={() => discardAside(item)}>Delete</button>
+                </div>
+              ))}
+            </>
+          )}
           <p className={styles.hint}>
             Alpha {VERSION} · Under active rework and testing.
           </p>
@@ -3396,7 +3735,7 @@ export default function Workspace() {
             </button>
           </div>
         </div>
-        <div className={styles.popupBody}>
+        <div className={styles.popupBody} data-terminal-window>
           {terminalMode === "modal" && !sidebarHidden && sidebar(true)}
           {terminal(true)}
         </div>
@@ -3484,7 +3823,7 @@ export default function Workspace() {
             <div
               key={v}
               className={`${styles.tab} ${view === v ? styles.activeTab : ""}`}
-              title="Ctrl+] next tab, Ctrl+[ previous tab. Drag onto a pane to split."
+              title="Ctrl+Shift+U next tab, Ctrl+[ previous tab. Drag onto a pane to split."
               {...dragProps(v)}
             >
               <button
@@ -3492,7 +3831,7 @@ export default function Workspace() {
                 aria-selected={view === v}
                 onClick={() => open(v)}
               >
-                <span aria-hidden="true">{icons[v]}</span> {names[v]}
+                <ViewIcon view={v} /> {names[v]}
               </button>
               {tabs.length > 1 && (
                 <button
@@ -3514,7 +3853,7 @@ export default function Workspace() {
               items={unopened.map((v) => ({
                 label: (
                   <>
-                    <span aria-hidden="true">{icons[v]}</span> {names[v]}
+                    <ViewIcon view={v} /> {names[v]}
                   </>
                 ),
                 onSelect: () => open(v),
@@ -3527,7 +3866,7 @@ export default function Workspace() {
         {storageError && (
           <div className={styles.warning} role="alert">
             {storageError}{" "}
-            <button onClick={exportBackup}>Export current workspace</button>
+            <button onClick={() => exportBackup()}>Export current workspace</button>
           </div>
         )}
         {notice && (
@@ -3556,7 +3895,7 @@ export default function Workspace() {
                 title={(pane) =>
                   pane.view ? (
                     <>
-                      <span aria-hidden="true">{icons[pane.view]}</span>{" "}
+                      <ViewIcon view={pane.view} />{" "}
                       {names[pane.view]}
                     </>
                   ) : (
@@ -3577,7 +3916,7 @@ export default function Workspace() {
                           view: v,
                           label: (
                             <>
-                              <span aria-hidden="true">{icons[v]}</span>{" "}
+                              <ViewIcon view={v} />{" "}
                               {names[v]}
                             </>
                           ),

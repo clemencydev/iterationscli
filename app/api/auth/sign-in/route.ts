@@ -1,71 +1,42 @@
-import { NextRequest, NextResponse } from "next/server";
-import { compareSync } from "bcrypt";
-
+import { NextRequest, NextResponse } from "next/server"
+import { compare } from "bcrypt"
 import { createClient } from "@/lib/supabase/client"
-import { SignJWT } from "jose";
+import { body, notConfigured, reply } from "@/lib/api"
+import { start_session } from "@/lib/crypt"
+import { attemptKey, countAttempt, tooMany } from "@/lib/rate-limit"
 
-interface SignInParams {
-  username: string;
-  password: string;
-}
-
-const key = new TextEncoder().encode(process.env.JWT_SECRET || '');
+// Compared against when there is no such account, so the answer takes as long.
+const NO_ACCOUNT = "$2b$10$ComsEMFnsbe6IJSSlwoMOOxt57dUTT2EdzbQIexscyPC/Ace9Tm3u"
 
 export async function POST(req: NextRequest) {
-
-  const supabase = createClient();
-
+  const missing = notConfigured()
+  if (missing) return missing
+  const input = await body(req)
+  const username = typeof input?.username === "string" ? input.username.trim() : ""
+  const password = typeof input?.password === "string" ? input.password : ""
+  if (!username || !password)
+    return reply(400, "Enter your username and password.")
   try {
-    const body = (await req.json()) as SignInParams;
-    const { username, password } = body;
-    if (!(username && password)) {
-
-      return NextResponse.json(
-        { message: "Missing username or password" },
-        { status: 400 }
-      );
-    }
-    const { data, error } = await supabase
+    const db = createClient()
+    const key = attemptKey(req, "sign-in", username)
+    if (await tooMany(db, key, 10))
+      return reply(429, "Too many attempts. Wait 15 minutes and try again.")
+    const { data, error } = await db
       .from("users")
-      .select("*")
+      .select("user_id, password")
       .eq("username", username)
-      .single();
-
-    if (error || !data) {
-      return NextResponse.json(
-        { message: "User not found" },
-        { status: 404 }
-      )
+      .maybeSingle()
+    if (error) throw error
+    const right = await compare(password, data?.password ?? NO_ACCOUNT)
+    if (!data || !right) {
+      await countAttempt(db, key)
+      return reply(401, "Wrong username or password.")
     }
-
-    // console.log("data", data, password, compareSync(password, data.password))
-    if (!compareSync(password, data.password)) {
-      return NextResponse.json(
-        { message: "Invalid password" },
-        { status: 401 }
-      )
-    }
-
-    // create an http only cookie for the user
-    const res = NextResponse.json(
-      { message: "Success signing user in" },
-      { status: 200 }
-    );
-
-    const token = await new SignJWT({ user_id: data.user_id })
-      .setProtectedHeader({ alg: "HS256" })
-      .setIssuedAt()
-      .setExpirationTime("6 Hours")
-      .sign(key);
-
-    res.cookies.set("auth-treat", token, { httpOnly: true, maxAge: 6 * 60 * 60 });
-
-    return res;
+    const res = NextResponse.json({ message: "Signed in." })
+    await start_session(res, data.user_id)
+    return res
   } catch (error) {
-    console.error("Error in POST  sign-in route:", error)
-    return NextResponse.json(
-      { message: "Internal server error: Could not sign in" },
-      { status: 500 }
-    );
+    console.error("POST /api/auth/sign-in failed:", error)
+    return reply(500, "Could not sign you in right now. Please try again.")
   }
 }

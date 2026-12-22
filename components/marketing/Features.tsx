@@ -29,7 +29,7 @@ const FEATURES: Feature[] = [
     alt: "A hopping slime playing in the sprite viewer above its sheet of eight frames",
   },
   {
-    title: "Balance the numbers",
+    title: "Keep the numbers in tables",
     text: "Keep health, damage and costs in tables with formulas. Fill a column along a curve, compare columns on a chart, and export JSON or CSV for the game to read.",
     image: "/features/balance.webp",
     alt: "A table of player levels with health, damage and oil drawn as lines below it",

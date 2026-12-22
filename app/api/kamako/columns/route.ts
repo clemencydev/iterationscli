@@ -1,122 +1,67 @@
-import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/client";
-import { col } from "motion/react-client";
+import { NextRequest, NextResponse } from "next/server"
+import { createClient } from "@/lib/supabase/client"
+import { body, notConfigured, reply } from "@/lib/api"
+import { boardOfColumn, isId, ownsBoard } from "@/lib/board-access"
+import { signed_in_user } from "@/lib/crypt"
 
+/** Saves a column, creating it under the id the client gave it if it is new. */
 export async function PUT(req: NextRequest) {
+  const missing = notConfigured()
+  if (missing) return missing
+  const user_id = await signed_in_user(req)
+  if (user_id === null) return reply(401, "Sign in to change your board.")
+  const input = await body(req)
+  const { board_id, column_id, column_header } = input ?? {}
+  if (!isId(board_id) || !isId(column_id) || typeof column_header !== "string")
+    return reply(400, "Missing fields.")
   try {
-    const { board_id, column_id, column_header } = await req.json();
-    console.log(board_id, column_id, column_header)
-    const supabase = createClient();
-    //First we check if the column ID exist
-    //IF it doesnt, we will create a new column with the provided ID generated
-    //To avoid multiple columns being made when updating only one column
-    const { data: columnData, error: columnError } = await supabase
-      .from("columns")
-      .select("*")
-      .eq("column_id", column_id)
-      .single()
-
-
-    console.log(columnData, columnError)
-
-    if (columnData) {
-      console.log("Column Exist, Update the information")
-
-      const { data: updateColumn, error } = await supabase
-        .from("columns")
-        .update({ column_header: column_header })
-        .eq("board_id", board_id)
-        .eq("column_id", column_id)
-        .select()
-        .single()
-      if (error) {
-        console.error("Error creating column:", error)
-      }
-      else {
-        console.log("UpdatedTicket", updateColumn)
-      }
-    }
-    else if (!columnData && columnError) {
-      console.error("Column with ID doesnt exist, Creating column and inserting ID")
-
-      const { data: createdColumn, error } = await supabase
-        .from("columns")
-        .insert({ board_id: board_id, column_id: column_id, column_header: column_header })
-        .select()
-        .single()
-
-      if (error) {
-        console.error("Error with creating a new column", error)
-        return NextResponse.json(
-          { message: "Error with creating column" },
-          { status: 500 }
-        )
-      }
-      else {
-        console.log("Created a new column with information", createdColumn)
-      }
-    }
-    return NextResponse.json(
-      { message: "ColumnCreated" },
-      { status: 200 }
-    )
-  }
-  catch (error: any) {
-    console.error("There was an error Updating and/or Creating a column:", error)
-    console.error("MESSAGE:", error?.message);
-    console.error("DETAIL:", error?.details);
-    return NextResponse.json(
-      { message: "Error with creating or updating column" },
-      { status: 500 }
-    )
+    const db = createClient()
+    if (!(await ownsBoard(db, user_id, board_id)))
+      return reply(404, "Board not found.")
+    const current = await boardOfColumn(db, column_id)
+    // Somebody else's column answers as if it were not there.
+    if (current !== null && current !== board_id)
+      return reply(404, "Column not found.")
+    const { error } =
+      current === null
+        ? await db.from("columns").insert({ board_id, column_id, column_header })
+        : await db
+            .from("columns")
+            .update({ column_header })
+            .eq("board_id", board_id)
+            .eq("column_id", column_id)
+    if (error) throw error
+    return NextResponse.json({ message: "Saved." })
+  } catch (error) {
+    console.error("PUT /api/kamako/columns failed:", error)
+    return reply(500, "Could not save the column.")
   }
 }
+
+/** Deletes a column; its tickets go with it (on delete cascade). */
 export async function DELETE(req: NextRequest) {
+  const missing = notConfigured()
+  if (missing) return missing
+  const user_id = await signed_in_user(req)
+  if (user_id === null) return reply(401, "Sign in to change your board.")
+  const column_id = (await body(req))?.column_id
+  if (!isId(column_id)) return reply(400, "Missing fields.")
   try {
-    const { column_id } = await req.json();
-    const supabase = createClient();
-    if (!column_id) {
-      return NextResponse.json(
-        { message: "Value doesnt exist" },
-        { status: 400 }
-      )
-    }
-
-    //Delete tickets then delete column
-    const { error: ticketError } = await supabase
-      .from("tickets")
-      .delete()
-      .eq("column_id", column_id)
-
-    if (ticketError) {
-      console.log("Error with getting rid of tickets:", ticketError)
-    }
-
-    const { error: columnError } = await supabase
+    const db = createClient()
+    const board_id = await boardOfColumn(db, column_id)
+    // One that was never saved is only on screen: there is nothing to delete.
+    if (board_id === null) return NextResponse.json({ message: "Deleted." })
+    if (!(await ownsBoard(db, user_id, board_id)))
+      return reply(404, "Column not found.")
+    const { error } = await db
       .from("columns")
       .delete()
       .eq("column_id", column_id)
-
-    if (columnError) {
-      console.log("Error deleting column:", columnError)
-    }
-
-    return NextResponse.json(
-      { message: "Success" },
-      { status: 200 }
-    )
-
+      .eq("board_id", board_id)
+    if (error) throw error
+    return NextResponse.json({ message: "Deleted." })
+  } catch (error) {
+    console.error("DELETE /api/kamako/columns failed:", error)
+    return reply(500, "Could not delete the column.")
   }
-  catch (error: any) {
-    console.error("There was an error Updating and/or Creating a column:", error)
-    console.error("MESSAGE:", error?.message);
-    console.error("DETAIL:", error?.details);
-    return NextResponse.json(
-      { message: "Error with creating or updating column" },
-      { status: 500 }
-    )
-  }
-
-
-
 }

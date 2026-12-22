@@ -60,13 +60,11 @@ Esc on an empty line, or Ctrl+Y, closes this terminal.`
  */
 export default function EntryTerminal({
   close,
-  openSettings,
   startAtLogin = false,
   history,
   remember,
 }: {
   close: () => void
-  openSettings: () => void
   startAtLogin?: boolean
   history: string[]
   remember: (command: string) => void
@@ -237,7 +235,8 @@ export default function EntryTerminal({
       return
     }
     if (command === "settings") {
-      openSettings()
+      if (!startAtLogin) close()
+      router.push("/account")
       return
     }
     if (command === "logout") {
