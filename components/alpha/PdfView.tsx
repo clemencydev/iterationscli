@@ -7,6 +7,7 @@
 // new pages that will be on screen are drawn first, then swapped in at the
 // same page and offset, so nothing flashes. Text can be selected and copied,
 // and links work.
+import Icon from "./Icon"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type {
   PageViewport,
@@ -801,7 +802,7 @@ export default function PdfView({
           aria-label="Zoom out"
           title="Zoom out (Ctrl + wheel)"
         >
-          −
+          <Icon name="minus" size={14} />
         </button>
         <span className={styles.zoom} aria-live="polite">
           {Math.round((view.scale / ACTUAL) * 100)}%
@@ -814,7 +815,7 @@ export default function PdfView({
           aria-label="Zoom in"
           title="Zoom in (Ctrl + wheel)"
         >
-          +
+          <Icon name="plus" size={14} />
         </button>
         <button
           type="button"

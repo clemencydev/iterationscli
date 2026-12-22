@@ -168,11 +168,6 @@ export default function TextureStage({
               {warning}
             </p>
           ))}
-          {!report.warnings.length && (
-            <p className={styles.ok}>
-              A size engines like: it gets mipmaps and compresses.
-            </p>
-          )}
         </Section>
         {panel}
       </aside>

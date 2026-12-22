@@ -3,6 +3,7 @@
 // Tables: small spreadsheets for anything that is numbers. A column is typed
 // in, calculated from the others, or filled in steps; a click on its name says
 // which. A chart can be shown underneath, and tables leave as JSON or CSV.
+import Icon from "./Icon"
 import { useEffect, useRef, useState } from "react"
 import type { Workspace } from "@/lib/alpha"
 import {
@@ -141,17 +142,13 @@ export default function BalanceView(props: Props) {
       ) : (
         <div className={styles.empty}>
           <h1>No tables yet</h1>
-          <span>
-            A table is a small spreadsheet for prices, a budget, or the stats in
-            a game. Columns can do the maths for you.
-          </span>
           <button
             className={styles.primary}
             onClick={() => create(blank.name, blank)}
           >
             + New table
           </button>
-          <span>Or open an example and change it:</span>
+          <span>Examples</span>
           <div className={styles.starters}>
             {examples.map((starter) => (
               <button
@@ -159,7 +156,6 @@ export default function BalanceView(props: Props) {
                 onClick={() => create(starter.name, starter)}
               >
                 <strong>{starter.name}</strong>
-                <small>{starter.about}</small>
               </button>
             ))}
           </div>
@@ -277,7 +273,7 @@ function TableEditor({
             },
           ]}
         >
-          Download ▾
+          <Icon name="download" size={14} /> Download
         </Menu>
         <button
           className={styles.quiet}
@@ -293,10 +289,6 @@ function TableEditor({
         >
           Delete table
         </button>
-        <p>
-          Click a cell to type in it. Click a column&apos;s name to rename it or
-          have it calculated.
-        </p>
       </div>
       <div className={styles.tableWrap}>
         <table className={styles.table} ref={grid}>
@@ -318,7 +310,7 @@ function TableEditor({
                     }
                   >
                     <span>{c.name}</span>
-                    <i aria-hidden="true">▾</i>
+                    <Icon name="down" size={11} />
                     {c.formula && <small>= {c.formula}</small>}
                   </button>
                 </th>
@@ -390,7 +382,7 @@ function TableEditor({
                       )
                     }
                   >
-                    ×
+                    <Icon name="close" size={12} />
                   </button>
                 </td>
               </tr>
@@ -489,7 +481,7 @@ const MODES: { mode: Mode; name: string; about: string }[] = [
 ]
 const SIGNS = [
   ["+", "+"],
-  ["-", "−"],
+  ["-", "-"],
   ["*", "×"],
   ["/", "÷"],
   ["(", "("],
@@ -623,13 +615,13 @@ function ColumnPanel({
           title="Close"
           onClick={() => onClose(true)}
         >
-          ×
+          <Icon name="close" size={12} />
         </button>
       </div>
       <fieldset className={styles.modes}>
         <legend>Its values are</legend>
         {MODES.map((option) => (
-          <label key={option.mode}>
+          <label key={option.mode} title={option.about}>
             <input
               type="radio"
               name="column-mode"
@@ -638,7 +630,6 @@ function ColumnPanel({
             />
             <span>
               {option.name}
-              <small>{option.about}</small>
             </span>
           </label>
         ))}
@@ -669,9 +660,7 @@ function ColumnPanel({
               </button>
             ))}
           </div>
-          {!column.formula ? (
-            <small>Click columns and signs, or type. Numbers work too.</small>
-          ) : failed ? (
+          {!column.formula ? null : failed ? (
             <small role="status" data-error="">
               Not right yet: {failed}
             </small>
@@ -682,15 +671,6 @@ function ColumnPanel({
               </small>
             )
           )}
-          <details>
-            <summary>More it can do</summary>
-            <p>
-              <code>row</code> is the row&apos;s number, <code>^</code> means to
-              the power of, and <code>%</code> gives the remainder. Functions:
-              min, max, round, floor, ceil, abs, sqrt, pow, log. For example,{" "}
-              <code>round(price * 1.2, 2)</code>.
-            </p>
-          </details>
         </div>
       )}
       {mode === "steps" && (
@@ -706,7 +686,7 @@ function ColumnPanel({
           aria-label="Move the column left"
           onClick={() => reorder(-1)}
         >
-          ←
+          <Icon name="back" size={14} />
         </button>
         <button
           disabled={index === table.columns.length - 1}
@@ -714,7 +694,7 @@ function ColumnPanel({
           aria-label="Move the column right"
           onClick={() => reorder(1)}
         >
-          →
+          <Icon name="forward" size={14} />
         </button>
         <span className={styles.grow} />
         <button
@@ -857,8 +837,7 @@ function Chart(props: {
     return (
       <div className={styles.chart}>
         <small>
-          Nothing to draw yet. Put numbers in at least two rows of a column
-          {rest.length ? " after the first one" : ""}.
+          No numbers to draw yet
         </small>
       </div>
     )

@@ -41,6 +41,7 @@ const ROOT: Fields = {
     column,
     labels: ids,
     comments: texts,
+    commentInfo: { type: "record", optional: true },
     checklist: items({}, true),
   }),
   strokes: items({ column, comments: maybeTexts }),
@@ -54,6 +55,7 @@ const ROOT: Fields = {
   }),
   nodes: items({ columns: { type: "list", unique: true, columns: true } }),
   columnColors: { type: "record", columns: true },
+  doneColumns: { type: "record", columns: true },
   commits: items(),
   proposals: items(),
   merged: ids,
@@ -95,7 +97,14 @@ export const REMOTE = "remote"
 
 const ORDER = "$order"
 /** Collections whose items name a column. */
-const NAMES_COLUMNS = ["tasks", "strokes", "objects", "nodes", "columnColors"]
+const NAMES_COLUMNS = [
+  "tasks",
+  "strokes",
+  "objects",
+  "nodes",
+  "columnColors",
+  "doneColumns",
+]
 const FALLBACK_COLUMN = "Backlog"
 const UNDO_STEPS = 100
 
@@ -110,6 +119,13 @@ const orderOf = (item: Y.Map<unknown>) => Number(item.get(ORDER) ?? 0)
 
 export class SharedDoc {
   readonly doc = new Y.Doc()
+  /**
+   * Text files several people type in at once, by the key of their contents
+   * (`FileEntry.blob`). They have an undo history of their own, in the editor.
+   */
+  readonly sources = this.doc.getMap<Y.Text>("sources")
+  /** Keys of the other files' contents that are in cloud storage, with their size. */
+  readonly stored = this.doc.getMap<number>("stored")
   private readonly undoer: Y.UndoManager
   private readonly columns: Y.Map<unknown>
   private readonly texts: Y.Map<unknown>
@@ -220,6 +236,37 @@ export class SharedDoc {
     }, origin)
     const extra = this.undoer.undoStack.length - UNDO_STEPS
     if (extra > 0) this.undoer.undoStack.splice(0, extra)
+  }
+
+  /** Starts sharing a text file's contents. Does nothing when they already are. */
+  shareSource(key: string, text: string) {
+    if (this.sources.has(key)) return
+    this.doc.transact(
+      () => this.sources.set(key, new Y.Text(text.replace(/\r\n?/g, "\n"))),
+      QUIET
+    )
+  }
+  /** Replaces the part of a shared text that differs from `text`. */
+  writeSource(key: string, text: string) {
+    const shared = this.sources.get(key)
+    if (!shared) return this.shareSource(key, text)
+    const now = shared.toString()
+    const next = text.replace(/\r\n?/g, "\n")
+    if (now === next) return
+    const most = Math.min(now.length, next.length)
+    let start = 0
+    while (start < most && now[start] === next[start]) start++
+    let end = 0
+    while (
+      end < most - start &&
+      now[now.length - 1 - end] === next[next.length - 1 - end]
+    )
+      end++
+    this.doc.transact(() => {
+      if (now.length - end > start) shared.delete(start, now.length - end - start)
+      if (next.length - end > start)
+        shared.insert(start, next.slice(start, next.length - end))
+    }, QUIET)
   }
 
   private root(name: string) {

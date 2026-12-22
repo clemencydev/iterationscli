@@ -1,0 +1,307 @@
+/* Workspaces: which there are on the left, the open one on the right. */
+.dialog {
+  width: min(780px, calc(100vw - 32px));
+  padding: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  font-size: 14px;
+}
+.columns {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  height: min(480px, 85dvh);
+}
+.dialog .close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 10px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+.dialog .list button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  text-align: left;
+}
+.dialog .list button:hover {
+  background: var(--hover);
+}
+.dialog .list button[aria-current] {
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+  font-weight: 600;
+}
+.list button > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dialog .list small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 400;
+}
+.mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 700;
+  text-shadow: 0 1px 1px #0004;
+}
+.dialog .list .new {
+  color: var(--dim);
+}
+.new .mark {
+  border: 1.5px dashed var(--line);
+  color: inherit;
+}
+.waiting {
+  height: 42px;
+  border-radius: 9px;
+  background: var(--hover);
+  animation: waiting 1s ease-in-out infinite alternate;
+}
+@keyframes waiting {
+  to {
+    opacity: 0.4;
+  }
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+  min-height: 0;
+  padding: 22px 24px;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 36px;
+}
+.dialog .title {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  margin: 0 0 0 -8px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  text-overflow: ellipsis;
+}
+.dialog input.title:not(:read-only):is(:hover, :focus) {
+  outline: 0;
+  background: var(--hover);
+}
+.dialog .more {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--dim);
+}
+.dialog .more:is(:hover, [aria-expanded="true"]) {
+  background: var(--hover);
+  color: var(--foreground);
+}
+.people {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  list-style: none;
+}
+.people li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+}
+.people li > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.people li > span > small {
+  margin-left: 8px;
+}
+.dialog .people small {
+  font-size: 12px;
+}
+.face {
+  position: relative;
+  display: grid;
+}
+.face[data-online]::after {
+  content: "";
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 7px;
+  height: 7px;
+  border: 2px solid var(--card);
+  border-radius: 50%;
+  background: #22c55e;
+}
+.role {
+  display: inline-flex;
+  align-items: center;
+  color: var(--dim);
+}
+.dialog .role select {
+  appearance: none;
+  margin-right: -20px;
+  padding: 6px 24px 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--foreground);
+  font-size: 13px;
+}
+.dialog .role select:hover {
+  background: var(--hover);
+}
+.role svg {
+  pointer-events: none;
+}
+.role option {
+  background: var(--popover);
+}
+.invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.invite .role select {
+  background: var(--hover);
+}
+.invite .role {
+  margin-right: 14px;
+}
+.dialog .invite > input {
+  flex: 1 1 100%;
+  color: var(--dim);
+  font-size: 12px;
+}
+.dialog .main {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 9px 18px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--alpha-accent);
+  color: var(--background);
+  font-weight: 600;
+  text-decoration: none;
+}
+.dialog .main:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--alpha-accent) 85%, var(--foreground));
+}
+.invite .main {
+  flex: 1;
+}
+.create,
+.alone {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 20px;
+  padding-right: 30px;
+}
+.start {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  width: 100%;
+}
+.dialog .start button {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 16px;
+  border: 1.5px solid var(--line);
+  border-radius: 11px;
+  background: none;
+  text-align: left;
+}
+.dialog .start button[aria-checked="true"] {
+  border-color: var(--alpha-accent);
+}
+.start button[aria-checked="true"] svg {
+  color: var(--alpha-accent);
+}
+.error {
+  color: var(--destructive);
+  font-size: 13px;
+}
+.signIn {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  padding: 64px 24px;
+}
+.dialog .signIn h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+}
+.signIn svg {
+  color: var(--alpha-accent);
+}
+
+@media (max-width: 640px) {
+  .columns {
+    grid-template-columns: 1fr;
+    height: auto;
+    max-height: 85dvh;
+    overflow-y: auto;
+  }
+  .list {
+    max-height: 210px;
+    padding-top: 50px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .head {
+    padding-right: 0;
+  }
+}

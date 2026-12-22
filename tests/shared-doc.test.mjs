@@ -6,7 +6,7 @@ import * as A from "../lib/alpha.ts"
 import { addFeature } from "../lib/features.ts"
 import { addScene, addSceneObject } from "../lib/scene.ts"
 import { addTable } from "../lib/balance.ts"
-import { setColumnColor, addNode, addChecklistItem } from "../lib/progress.ts"
+import { setColumnColor, addNode, addChecklistItem, isDoneColumn, setDoneColumn } from "../lib/progress.ts"
 
 /** Two people on one workspace. Nothing travels until `meet`. */
 function pair(start = A.initialWorkspace()) {
@@ -207,4 +207,47 @@ test("personal settings and folders on this computer are not shared", () => {
   const [a] = pair(w)
   assert.ok(!("accent" in a.shared.read()))
   assert.equal(a.w.folders.find((f) => f.id === "disk").linked, undefined)
+})
+
+test("two people type in one source at once and both texts stay", () => {
+  const [a, b, meet] = pair()
+  a.shared.shareSource("k", "Hello world\r\n")
+  meet()
+  assert.equal(b.shared.sources.get("k").toString(), "Hello world\n")
+  a.shared.writeSource("k", "Hello big world\n")
+  b.shared.writeSource("k", "Hello world!\n")
+  meet()
+  assert.equal(a.shared.sources.get("k").toString(), "Hello big world!\n")
+  // Sharing it again does not replace what is there.
+  b.shared.shareSource("k", "old")
+  assert.equal(b.shared.sources.get("k").toString(), "Hello big world!\n")
+})
+
+test("comments made at once are both kept, with who wrote them", () => {
+  const [a, b, meet] = pair()
+  a.do((w) => A.addTask(w, "One"))
+  meet()
+  const id = task(a.w, "One").id
+  a.do((w) => A.addComment(w, id, "from a", "Ann"))
+  b.do((w) => A.addComment(w, id, "from b", "Bob"))
+  meet()
+  const { comments, commentInfo } = task(a.w, "One")
+  assert.deepEqual([...comments].sort(), ["from a", "from b"])
+  assert.equal(commentInfo["from a"].by, "Ann")
+  assert.equal(commentInfo["from b"].by, "Bob")
+  a.do((w) => A.removeComment(w, id, comments.indexOf("from a")))
+  meet()
+  assert.deepEqual(task(b.w, "One").comments, ["from b"])
+  assert.deepEqual(Object.keys(task(b.w, "One").commentInfo), ["from b"])
+})
+
+test("columns that complete tickets are shared", () => {
+  const [a, b, meet] = pair()
+  const column = a.w.columns[1]
+  a.do((w) => setDoneColumn(w, column, true))
+  meet()
+  assert.equal(isDoneColumn(b.w, column), true)
+  b.do((w) => setDoneColumn(w, column, false))
+  meet()
+  assert.equal(isDoneColumn(a.w, column), false)
 })

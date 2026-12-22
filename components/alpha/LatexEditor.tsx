@@ -12,7 +12,9 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react"
+import type { Awareness } from "y-protocols/awareness"
 import type { Workspace } from "@/lib/alpha"
 import {
   addFile,
@@ -20,14 +22,15 @@ import {
   deleteFile,
   fileKind,
   folderPath,
-  formatBytes,
   isTexFile,
   isTexSource,
   projectFiles,
+  renameFile,
   texProjects,
   updateFile,
 } from "@/lib/files"
-import { putBlob, getText } from "@/lib/file-store"
+import { download, getText, putBlob, useFilesVersion } from "@/lib/file-store"
+import type { Room } from "@/lib/shared-room"
 import {
   addPackage,
   analyze,
@@ -39,26 +42,26 @@ import {
   outline,
   PACKAGES,
   parseLog,
+  renameReferences,
   setFont,
   TEMPLATES,
   wordCount,
   type Diagnostic,
   type Template,
 } from "@/lib/latex"
-import {
-  cancelCompile,
-  compileLatex,
-  engineCached,
-  ENGINE_NAME,
-} from "@/lib/latex-engine"
+import { cancelCompile, compileLatex, engineCached } from "@/lib/latex-engine"
 import {
   createLatexProject,
   createProjectFile,
   readProject,
 } from "@/lib/latex-project"
-import LatexSource from "./LatexSource"
+import Icon, { type IconName } from "./Icon"
+import ImagePicker, { texPicture } from "./ImagePicker"
+import LatexSource, { CARET, type SourceCommands } from "./LatexSource"
+import Menu from "./Menu"
 import { Divider } from "./Panes"
 import PdfView from "./PdfView"
+import TexPreview from "./TexPreview"
 import styles from "./latex.module.css"
 
 type Change = (
@@ -81,7 +84,43 @@ type Props = {
   /** Opens a file that is not text (an image, the PDF) in Annotate. */
   onAnnotate: (fileId: string) => void
   notify: (message: string) => void
+  /** Set in a shared workspace: its texts are typed in together. */
+  together?: {
+    room: RefObject<Room | null>
+    awareness: Awareness
+    editor: boolean
+  }
 }
+
+/** What the document can be looked at as. */
+const FORMATS = { page: "Formatted", pdf: "PDF", text: "Plain text" }
+type Format = keyof typeof FORMATS
+const FORMAT = "iterations:latex-format"
+/** What the Insert menu puts in; CARET is where the caret, or the selection, goes. */
+const INSERTS: [string, IconName, string][] = [
+  ["Section", "text", `\\section{${CARET}}\n`],
+  ["Subsection", "text", `\\subsection{${CARET}}\n`],
+  ["Bold", "text", `\\textbf{${CARET}}`],
+  ["Italic", "text", `\\emph{${CARET}}`],
+  [
+    "Bulleted list",
+    "bullets",
+    `\\begin{itemize}\n  \\item ${CARET}\n\\end{itemize}\n`,
+  ],
+  [
+    "Numbered list",
+    "checklist",
+    `\\begin{enumerate}\n  \\item ${CARET}\n\\end{enumerate}\n`,
+  ],
+  ["Equation", "feature", `\\begin{equation}\n  ${CARET}\n\\end{equation}\n`],
+  [
+    "Table",
+    "columns",
+    `\\begin{table}[h]\n  \\centering\n  \\begin{tabular}{l l}\n    \\hline\n    ${CARET} &  \\\\\n    \\hline\n     &  \\\\\n    \\hline\n  \\end{tabular}\n  \\caption{}\n\\end{table}\n`,
+  ],
+  ["Link", "link", `\\href{https://}{${CARET}}`],
+  ["Quote", "comment", `\\begin{quote}\n  ${CARET}\n\\end{quote}\n`],
+]
 
 const AUTO = "iterations:latex-auto"
 const CATEGORIES: [Template["category"], string][] = [
@@ -152,19 +191,25 @@ function Gallery({ w, change, onOpen, onImport, notify }: Props) {
   }
   return (
     <section className={styles.gallery}>
-      <p className={styles.eyebrow}>WRITE IT. TYPESET IT.</p>
-      <h1>
-        LaTeX <small>{projects.length}</small>
-      </h1>
-      <p className={styles.muted}>
-        Write LaTeX and see the PDF beside it, compiled in this browser with a
-        real TeX Live: packages are fetched as a document asks for them, and
-        nothing you write leaves this device. A document is a folder in Files,
-        so its images, bibliography and chapters sit beside it.
-      </p>
+      <header className={styles.galleryHead}>
+        <h1>LaTeX</h1>
+        <label className={styles.upload}>
+          <Icon name="upload" size={15} />
+          {busy ? "Working…" : "Import"}
+          <input
+            type="file"
+            multiple
+            disabled={busy}
+            onChange={(e) => {
+              void bring(e.target.files)
+              e.target.value = ""
+            }}
+          />
+        </label>
+      </header>
       {projects.length > 0 && (
         <>
-          <h2>Your documents</h2>
+          <h2>Documents</h2>
           <div className={styles.cards}>
             {projects.map((project) => (
               <button
@@ -172,11 +217,8 @@ function Gallery({ w, change, onOpen, onImport, notify }: Props) {
                 className={styles.card}
                 onClick={() => onOpen({ folder: project.folder })}
               >
+                <Icon name="document" />
                 <strong>{project.name}</strong>
-                <small>
-                  {projectFiles(w, project.folder).length} file
-                  {projectFiles(w, project.folder).length === 1 ? "" : "s"}
-                </small>
               </button>
             ))}
           </div>
@@ -195,37 +237,16 @@ function Gallery({ w, change, onOpen, onImport, notify }: Props) {
                   className={styles.card}
                   disabled={busy}
                   onClick={() => void start(template)}
-                  title={`Start a document from ${template.name}`}
+                  title={template.description}
                 >
+                  <Icon name="plus" />
                   <strong>{template.name}</strong>
-                  <span>{template.description}</span>
-                  <small>
-                    {template.files.length} file
-                    {template.files.length === 1 ? "" : "s"}
-                  </small>
                 </button>
               ))}
             </div>
           </div>
         )
       })}
-      <h2>Already have one?</h2>
-      <label className={styles.upload}>
-        {busy ? "Working…" : "Import .tex files…"}
-        <input
-          type="file"
-          multiple
-          disabled={busy}
-          onChange={(e) => {
-            void bring(e.target.files)
-            e.target.value = ""
-          }}
-        />
-      </label>
-      <p className={styles.hint}>
-        Pick the .tex file together with everything it uses: images, .bib,
-        .cls and .sty files. They become one document.
-      </p>
     </section>
   )
 }
@@ -247,6 +268,7 @@ function DocumentView({
   onImport,
   onAnnotate,
   notify,
+  together,
 }: Props & { open: NonNullable<LatexOpen> }) {
   const root = open.folder
   const entries = useMemo(() => projectFiles(w, root), [w, root])
@@ -267,7 +289,26 @@ function DocumentView({
   const [rail, setRail] = useState<Rail | null>("files")
   const [ratio, setRatio] = useState(0.5)
   const [narrow, setNarrow] = useState(false)
-  const [showing, setShowing] = useState<"source" | "pdf">("source")
+  const [showing, setShowing] = useState<"source" | "preview">("source")
+  const [format, setFormat] = useState<Format>(() => {
+    try {
+      const kept = localStorage.getItem(FORMAT)
+      return kept && kept in FORMATS ? (kept as Format) : "page"
+    } catch {
+      return "page"
+    }
+  })
+  const chooseFormat = (next: Format) => {
+    setFormat(next)
+    try {
+      localStorage.setItem(FORMAT, next)
+    } catch {
+      // Holds for now.
+    }
+  }
+  const commands = useRef<SourceCommands | null>(null)
+  const [picking, setPicking] = useState(false)
+  const [renaming, setRenaming] = useState<string | null>(null)
   const [goto, setGoto] = useState<{ line: number; request: number } | null>(
     null
   )
@@ -290,19 +331,66 @@ function DocumentView({
 
   // ---- Reading the document's files
   const asked = useRef(new Set<string>())
+  const arrived = useFilesVersion()
+  const room = together?.room
+  /** The text others can type in too, when this file has one. */
+  const sharedText = (blob: string) => room?.current?.shared.sources.get(blob)
+  useEffect(() => {
+    const shared = room?.current?.shared.sources
+    if (!shared) return
+    const names = new Map(sources.map(({ file }) => [file.blob, file.id]))
+    const read = (keys: Iterable<string>) => {
+      const found: Record<string, string> = {}
+      for (const key of keys) {
+        const id = names.get(key)
+        const text = id && shared.get(key)
+        if (id && text) {
+          found[id] = text.toString()
+          asked.current.add(id)
+        }
+      }
+      const ids = Object.keys(found)
+      if (!ids.length) return
+      setAbsent((prev) =>
+        ids.some((id) => prev.has(id))
+          ? new Set([...prev].filter((id) => !(id in found)))
+          : prev
+      )
+      setTexts((prev) =>
+        ids.every((id) => prev[id] === found[id]) ? prev : { ...prev, ...found }
+      )
+      setEdits((n) => n + 1)
+    }
+    const onChange = (events: { path: (string | number)[] }[]) =>
+      read(
+        events.some((event) => !event.path.length)
+          ? names.keys()
+          : new Set(events.map((event) => String(event.path[0])))
+      )
+    read(names.keys())
+    shared.observeDeep(onChange as never)
+    return () => shared.unobserveDeep(onChange as never)
+  }, [room, sources])
   useEffect(() => {
     for (const { file } of sources) {
       if (asked.current.has(file.id)) continue
       asked.current.add(file.id)
       void getText(file.blob).then((text) => {
-        if (text === undefined)
-          setAbsent((prev) => new Set(prev).add(file.id))
+        // Asked for again when something arrives.
+        if (text === undefined) asked.current.delete(file.id)
+        setAbsent((prev) => {
+          if (prev.has(file.id) === (text === undefined)) return prev
+          const next = new Set(prev)
+          if (text === undefined) next.add(file.id)
+          else next.delete(file.id)
+          return next
+        })
         setTexts((prev) =>
-          file.id in prev ? prev : { ...prev, [file.id]: text ?? "" }
+          prev[file.id] ? prev : { ...prev, [file.id]: text ?? "" }
         )
       })
     }
-  }, [sources])
+  }, [sources, arrived])
   const loaded = sources.every(({ file }) => file.id in texts)
 
   const main = useMemo(() => {
@@ -318,6 +406,19 @@ function DocumentView({
     main ??
     sources.find((entry) => isTexFile(entry.file.name)) ??
     sources[0]
+  const activeText = active ? sharedText(active.file.blob) : undefined
+  const typing = useMemo(
+    () =>
+      activeText && together
+        ? { text: activeText, awareness: together.awareness }
+        : undefined,
+    [activeText, together]
+  )
+  const readOnly =
+    !active ||
+    !(active.file.id in texts) ||
+    absent.has(active.file.id) ||
+    (!!together && !together.editor)
   const text = active ? (texts[active.file.id] ?? "") : ""
   const mainText = main ? (texts[main.file.id] ?? "") : ""
 
@@ -325,9 +426,9 @@ function DocumentView({
   const unsaved = useRef(new Map<string, string>())
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // What work that finishes later (a save, a compile) must read as it is then.
-  const latest = useRef({ entries, texts, main, root, w, edits, amend, notify })
+  const latest = useRef({ entries, texts, main, root, w, edits, amend, notify, room })
   useEffect(() => {
-    latest.current = { entries, texts, main, root, w, edits, amend, notify }
+    latest.current = { entries, texts, main, root, w, edits, amend, notify, room }
   })
   const flush = useCallback(() => {
     clearTimeout(saveTimer.current)
@@ -351,8 +452,15 @@ function DocumentView({
   useEffect(() => flush, [flush])
   const write = useCallback(
     (id: string, value: string) => {
-      setTexts((prev) => ({ ...prev, [id]: value }))
+      setTexts((prev) => (prev[id] === value ? prev : { ...prev, [id]: value }))
       setEdits((n) => n + 1)
+      const entry = latest.current.entries.find((e) => e.file.id === id)
+      const shared = latest.current.room?.current?.shared
+      if (entry && shared?.sources.has(entry.file.blob)) {
+        // hooks/use-shared-files keeps this device's copy.
+        shared.writeSource(entry.file.blob, value)
+        return
+      }
       unsaved.current.set(id, value)
       clearTimeout(saveTimer.current)
       saveTimer.current = setTimeout(flush, 700)
@@ -403,10 +511,14 @@ function DocumentView({
           setRun({ status: "running", message: "Running once more…" })
           const next = await compileLatex(job)
           if (!next.ok) break
-          result = { ...next, ms: result.ms + next.ms, passes: result.passes + next.passes }
+          result = {
+            ...next,
+            ms: result.ms + next.ms,
+            passes: result.passes + next.passes,
+          }
         }
         if (result.cancelled) {
-          setRun({ status: "idle", message: "Stopped." })
+          setRun({ status: "idle", message: "" })
           break
         }
         // Shell escape is always off in this compiler; graphicx remarks on
@@ -424,8 +536,7 @@ function DocumentView({
         for (const path of missing)
           found.push({
             severity: "warning",
-            message: `${path} was left out: its contents are not on this device.`,
-            hint: "Import the file again in this browser.",
+            message: `${path} was left out: it has not arrived yet.`,
           })
         setProblems(found)
         setLog(result.log)
@@ -438,7 +549,7 @@ function DocumentView({
           status: result.ok ? "done" : "failed",
           message: result.ok
             ? `Compiled in ${seconds} s${result.passes > 1 ? ` (${result.passes} passes)` : ""}`
-            : "Could not compile. See the problems below.",
+            : "Could not compile",
         })
       } while (again.current)
     } finally {
@@ -447,10 +558,17 @@ function DocumentView({
   }, [])
   // After each pause in typing, and when the document first opens.
   useEffect(() => {
-    if (!auto || !engineReady || !loaded || covered.current === edits) return
+    if (
+      format !== "pdf" ||
+      !auto ||
+      !engineReady ||
+      !loaded ||
+      covered.current === edits
+    )
+      return
     const timer = setTimeout(() => void compile(), edits ? 1200 : 0)
     return () => clearTimeout(timer)
-  }, [edits, auto, engineReady, loaded, compile])
+  }, [edits, auto, engineReady, loaded, compile, format])
   useEffect(() => {
     const timer = setTimeout(() => setSettled(text), 600)
     return () => clearTimeout(timer)
@@ -500,22 +618,26 @@ function DocumentView({
         : [],
     [problems, active, main]
   )
+  const byPath = useMemo(
+    () =>
+      Object.fromEntries(
+        sources.map(({ file, path }) => [path, texts[file.id] ?? ""])
+      ),
+    [sources, texts]
+  )
   const headings = useMemo(() => outline(text), [text])
   const here = [...headings].reverse().find((h) => h.line <= cursorLine)
   // Counted over the whole document: files the main one pulls in with
   // \input or \include are read in its place (one level is enough here).
   const counted = useMemo(() => {
-    const byPath = new Map(
-      sources.map(({ file, path }) => [path, texts[file.id] ?? ""])
-    )
     return wordCount(
       mainText.replace(
         /\\(?:input|include|subfile)\s*\{([^}]+)\}/g,
         (whole, name: string) =>
-          byPath.get(name.trim()) ?? byPath.get(`${name.trim()}.tex`) ?? whole
+          byPath[name.trim()] ?? byPath[`${name.trim()}.tex`] ?? whole
       )
     )
-  }, [mainText, sources, texts])
+  }, [mainText, byPath])
   const loadedPackages = useMemo(
     () => new Set(analyze(mainText).packages.map((p) => p.name)),
     [mainText]
@@ -526,12 +648,17 @@ function DocumentView({
   const warnings = problems.filter((d) => d.severity === "warning").length
 
   /** Rewrites the main file (adding a package, setting the font). */
-  const edit = (fn: (source: string) => string, done: string) => {
-    if (!main) return notify("Open a document's main .tex file first.")
+  const edit = (fn: (source: string) => string) => {
+    if (!main) return notify("This document has no main .tex file.")
+    if (together && !together.editor) return
     try {
-      const next = fn(mainText)
-      if (next !== mainText) write(main.file.id, next)
-      notify(done)
+      // In the editor it can be undone like anything typed.
+      if (active?.file.id === main.file.id && commands.current)
+        commands.current.rewrite(fn)
+      else {
+        const next = fn(mainText)
+        if (next !== mainText) write(main.file.id, next)
+      }
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not change it.")
     }
@@ -543,8 +670,7 @@ function DocumentView({
     if (!entry) return
     if (entry.file.id !== active?.file.id)
       onOpen({ folder: root, file: entry.file.id })
-    if (line)
-      setGoto((prev) => ({ line, request: (prev?.request ?? 0) + 1 }))
+    if (line) setGoto((prev) => ({ line, request: (prev?.request ?? 0) + 1 }))
     setShowing("source")
   }
   const savePdf = async () => {
@@ -558,13 +684,16 @@ function DocumentView({
         e.file.mime === "application/pdf"
     )
     try {
-      if (existing) {
-        await putBlob(blob, existing.file.blob)
-        amend((current) =>
-          updateFile(current, existing.file.id, { size: blob.size })
-        )
-      } else {
-        const key = await putBlob(blob)
+      // Under a key of its own: what others already have is never rewritten.
+      const key = await putBlob(blob)
+      if (existing)
+        amend((current) => ({
+          ...current,
+          files: (current.files ?? []).map((f) =>
+            f.id === existing.file.id ? { ...f, blob: key, size: blob.size } : f
+          ),
+        }))
+      else {
         change(
           (current) =>
             addFile(current, {
@@ -576,11 +705,66 @@ function DocumentView({
             }).workspace
         )
       }
-      notify(
-        `${name} ${existing ? "updated" : "saved"} in Files, beside the document. Tie it to a ticket or place it on the whiteboard from there.`
-      )
+      notify(`${name} saved in Files.`)
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not save the PDF.")
+    }
+  }
+  /** Puts pictures into the text, and into the document when they are not in it. */
+  const addPictures = async (
+    pictures: { name: string; blob?: string; file?: Blob }[]
+  ) => {
+    if (readOnly) return
+    for (const picture of pictures) {
+      try {
+        const made = await texPicture(picture)
+        const known = latest.current.entries.find(
+          (e) => made.blob && e.file.blob === made.blob
+        )
+        let path = known?.path
+        if (!known) {
+          const blob = made.blob ?? (await putBlob(made.file!))
+          let id = ""
+          let after: Workspace | undefined
+          const added = change((current) => {
+            const next = addFile(current, {
+              name: made.name,
+              mime: made.mime,
+              size: made.size,
+              blob,
+              folder: root,
+              ...(made.width ? { width: made.width, height: made.height } : {}),
+            })
+            id = next.id
+            after = next.workspace
+            return next.workspace
+          })
+          if (!added || !after) return
+          path = projectFiles(after, root).find((e) => e.file.id === id)?.path
+        }
+        commands.current?.insert(
+          `\\begin{figure}[h]\n  \\centering\n  \\includegraphics[width=0.8\\linewidth]{${path}}\n  \\caption{${CARET}}\n\\end{figure}\n`
+        )
+      } catch (error) {
+        notify(error instanceof Error ? error.message : "Could not add it.")
+      }
+    }
+    edit((source) => addPackage(source, "graphicx"))
+  }
+  /** Gives a file another name, and says so wherever the document uses it. */
+  const rename = (id: string, name: string) => {
+    setRenaming(null)
+    const before = entries.find((e) => e.file.id === id)
+    if (!before || !name.trim() || name.trim() === before.file.name) return
+    let after: Workspace | undefined
+    const done = change((current) => (after = renameFile(current, id, name)))
+    const path =
+      after && projectFiles(after, root).find((e) => e.file.id === id)?.path
+    if (!done || !path) return
+    for (const { file } of sources) {
+      const was = texts[file.id] ?? ""
+      const now = renameReferences(was, before.path, path)
+      if (now !== was) write(file.id, now)
     }
   }
   const title =
@@ -592,13 +776,15 @@ function DocumentView({
       `${p.name} ${p.summary} ${p.category}`.toLowerCase().includes(matches)
   )
 
-  const railTab = (name: Rail, label: string) => (
+  const railTab = (name: Rail, label: string, icon: IconName) => (
     <button
       role="tab"
       aria-selected={rail === name}
+      aria-label={label}
+      title={label}
       onClick={() => setRail(rail === name ? null : name)}
     >
-      {label}
+      <Icon name={icon} size={16} />
     </button>
   )
   let panel: ReactNode = null
@@ -613,44 +799,88 @@ function DocumentView({
                 key={file.id}
                 data-active={file.id === active?.file.id ? "" : undefined}
               >
-                <button
-                  className={styles.fileName}
-                  title={
-                    editable ? `Edit ${path}` : `Open ${path} in Annotate`
-                  }
-                  onClick={() =>
-                    editable
-                      ? onOpen({ folder: root, file: file.id })
-                      : onAnnotate(file.id)
-                  }
-                >
-                  <span>{path}</span>
-                  {file.id === main?.file.id && <small>main</small>}
-                  {absent.has(file.id) && (
-                    <small title="Its contents are in another browser">
-                      not here
-                    </small>
-                  )}
-                  {!editable && (
-                    <small>
-                      {fileKind(file.mime, file.name)} ·{" "}
-                      {formatBytes(file.size)}
-                    </small>
-                  )}
-                </button>
-                <button
+                {renaming === file.id ? (
+                  <input
+                    autoFocus
+                    className={styles.rename}
+                    defaultValue={file.name}
+                    aria-label={`Rename ${path}`}
+                    onFocus={(e) =>
+                      e.currentTarget.setSelectionRange(
+                        0,
+                        file.name.replace(/\.[^.]+$/, "").length
+                      )
+                    }
+                    onBlur={(e) => rename(file.id, e.currentTarget.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur()
+                      if (e.key !== "Escape") return
+                      e.currentTarget.value = file.name
+                      e.currentTarget.blur()
+                    }}
+                  />
+                ) : (
+                  <button
+                    className={styles.fileName}
+                    title={path}
+                    onDoubleClick={() => setRenaming(file.id)}
+                    onClick={() =>
+                      editable
+                        ? onOpen({ folder: root, file: file.id })
+                        : onAnnotate(file.id)
+                    }
+                  >
+                    <Icon
+                      name={
+                        fileKind(file.mime, file.name) === "image"
+                          ? "image"
+                          : "document"
+                      }
+                      size={14}
+                    />
+                    <span>{path}</span>
+                    {absent.has(file.id) && (
+                      <small title="Whoever added it needs to open the workspace once">
+                        not here yet
+                      </small>
+                    )}
+                  </button>
+                )}
+                <Menu
+                  label={`${path} options`}
                   className={styles.remove}
-                  aria-label={`Delete ${path}`}
-                  title="Delete (Ctrl+Z outside the editor brings it back)"
-                  onClick={() =>
-                    change(
-                      (current) => deleteFile(current, file.id),
-                      `${path} deleted. Ctrl+Z outside the editor brings it back.`
-                    )
-                  }
+                  items={[
+                    {
+                      label: "Rename",
+                      icon: "rename",
+                      onSelect: () => setRenaming(file.id),
+                    },
+                    ...(fileKind(file.mime, file.name) === "image"
+                      ? [
+                          {
+                            label: "Insert",
+                            icon: "image" as const,
+                            onSelect: () =>
+                              void addPictures([
+                                { name: file.name, blob: file.blob },
+                              ]),
+                          },
+                        ]
+                      : []),
+                    {
+                      label: "Delete",
+                      icon: "delete",
+                      danger: true,
+                      onSelect: () =>
+                        void change(
+                          (current) => deleteFile(current, file.id),
+                          `${path} deleted.`
+                        ),
+                    },
+                  ]}
                 >
-                  ×
-                </button>
+                  <Icon name="more" size={14} />
+                </Menu>
               </li>
             )
           })}
@@ -676,12 +906,12 @@ function DocumentView({
           <input
             name="path"
             aria-label="New file path"
-            placeholder="sections/intro.tex"
+            autoComplete="off"
+            placeholder="New file"
           />
-          <button>+ File</button>
         </form>
         <label className={styles.upload}>
-          Add images, .bib, .sty…
+          <Icon name="upload" size={14} /> Upload
           <input
             type="file"
             multiple
@@ -692,11 +922,6 @@ function DocumentView({
             }}
           />
         </label>
-        <p className={styles.hint}>
-          Refer to files by the path shown, e.g.{" "}
-          <code>\includegraphics{"{"}logo.png{"}"}</code>. Rename and move them
-          in Files.
-        </p>
       </>
     )
   if (rail === "outline")
@@ -716,46 +941,30 @@ function DocumentView({
         ))}
       </ul>
     ) : (
-      <p className={styles.hint}>
-        Headings in this file (\section, \subsection, …) are listed here.
-      </p>
+      <p className={styles.hint}>No headings yet</p>
     )
   if (rail === "packages")
     panel = (
       <>
         <input
           aria-label="Search packages"
-          placeholder="Search packages…"
+          placeholder="Search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
         <ul className={styles.packages}>
           {packages.map((p) => (
             <li key={p.name}>
-              <div>
-                <code>{p.name}</code>
-                <small>{p.category}</small>
-              </div>
-              <p>{p.summary}</p>
+              <code title={p.summary}>{p.name}</code>
               <button
                 disabled={loadedPackages.has(p.name)}
-                onClick={() =>
-                  edit(
-                    (source) => addPackage(source, p.name),
-                    `\\usepackage{${p.name}} added to ${main?.path ?? "the main file"}.`
-                  )
-                }
+                onClick={() => edit((source) => addPackage(source, p.name))}
               >
                 {loadedPackages.has(p.name) ? "In use" : "Add"}
               </button>
             </li>
           ))}
         </ul>
-        <p className={styles.hint}>
-          Any package in TeX Live works, listed here or not: write
-          \usepackage{"{"}name{"}"} and it is fetched on the next compile. For
-          one that is not in TeX Live, add its .sty file to the document.
-        </p>
       </>
     )
   if (rail === "fonts")
@@ -764,12 +973,9 @@ function DocumentView({
         <button
           className={styles.font}
           aria-pressed={!chosenFont}
-          onClick={() =>
-            edit((source) => setFont(source, "default"), "Font: the class default.")
-          }
+          onClick={() => edit((source) => setFont(source, "default"))}
         >
-          <strong>Class default</strong>
-          <span>Whatever the document class and its packages choose.</span>
+          <strong>Default</strong>
         </button>
         {FONT_KINDS.map(([kind, label]) => {
           // XeLaTeX fonts are left out: this compiler has only pdfLaTeX.
@@ -779,36 +985,44 @@ function DocumentView({
           if (!fonts.length) return null
           return (
             <div key={kind}>
-              <p className={styles.caption}>{label.toUpperCase()}</p>
+              <p className={styles.caption}>{label}</p>
               {fonts.map((font) => (
                 <button
                   key={font.id}
                   className={styles.font}
+                  title={font.description}
                   aria-pressed={chosenFont === font.id}
-                  onClick={() =>
-                    edit(
-                      (source) => setFont(source, font.id),
-                      `Font: ${font.name}.`
-                    )
-                  }
+                  onClick={() => edit((source) => setFont(source, font.id))}
                 >
                   <strong>{font.name}</strong>
-                  <span>{font.description}</span>
                 </button>
               ))}
             </div>
           )
         })}
-        <p className={styles.hint}>
-          Choosing one writes its lines into the preamble, between marker
-          comments, so it can be changed again. Font files of your own (.ttf,
-          .otf) need XeLaTeX, which this compiler does not have yet.
-        </p>
       </>
     )
 
   const source = (
-    <div className={styles.source}>
+    <div className={styles.source} data-live={`tex:${active?.file.id ?? ""}`}>
+      {active && !readOnly && (
+        <div className={styles.tools} role="toolbar" aria-label="Insert">
+          <Menu
+            label="Insert"
+            align="start"
+            items={INSERTS.map(([label, icon, text]) => ({
+              label,
+              icon,
+              onSelect: () => commands.current?.insert(text),
+            }))}
+          >
+            <Icon name="plus" size={15} /> Insert
+          </Menu>
+          <button onClick={() => setPicking(true)}>
+            <Icon name="image" size={15} /> Image
+          </button>
+        </div>
+      )}
       {active ? (
         <LatexSource
           value={text}
@@ -819,14 +1033,21 @@ function DocumentView({
           onCompile={() => void compile()}
           goto={goto}
           onCursorLine={setCursorLine}
-          readOnly={!(active.file.id in texts) || absent.has(active.file.id)}
+          readOnly={readOnly}
+          shared={typing}
+          commands={commands}
+          onFiles={(files) => {
+            const pictures = files.filter((f) =>
+              ["image", "pdf"].includes(fileKind(f.type, f.name))
+            )
+            void addPictures(
+              pictures.map((file) => ({ name: file.name, file }))
+            )
+          }}
           ariaLabel={`LaTeX source of ${active.path}`}
         />
       ) : (
-        <div className={styles.placeholder}>
-          No text file in this document yet.
-          <span>Add one under Files, e.g. main.tex.</span>
-        </div>
+        <div className={styles.placeholder}>No text file yet</div>
       )}
       {showProblems && (
         <div className={styles.problems} role="region" aria-label="Problems">
@@ -841,14 +1062,14 @@ function DocumentView({
               disabled={!log}
               onClick={() => setShowLog(!showLog)}
             >
-              Full log
+              Log
             </button>
             <button
               className={styles.remove}
               aria-label="Close problems"
               onClick={() => setShowProblems(false)}
             >
-              ×
+              <Icon name="close" size={14} />
             </button>
           </div>
           {showLog ? (
@@ -857,10 +1078,7 @@ function DocumentView({
             <ul>
               {problems.map((problem, i) => (
                 <li key={i} data-severity={problem.severity}>
-                  <button
-                    onClick={() => show(problem.file, problem.line)}
-                    title="Go to it"
-                  >
+                  <button onClick={() => show(problem.file, problem.line)}>
                     <b>{problem.severity}</b>
                     <span>
                       {problem.message}
@@ -875,9 +1093,7 @@ function DocumentView({
               ))}
               {!problems.length && (
                 <li className={styles.hint}>
-                  {run.status === "done"
-                    ? "TeX had nothing to complain about."
-                    : "Compile to check the document."}
+                  {run.status === "done" ? "All good" : "Not compiled yet"}
                 </li>
               )}
             </ul>
@@ -888,61 +1104,65 @@ function DocumentView({
   )
   const preview = (
     <div className={styles.preview}>
-      <PdfView
-        data={pdf}
-        busy={run.status === "running"}
-        name={(main?.file.name ?? "document.tex").replace(/\.[^.]+$/, "") + ".pdf"}
-        empty={
-          <div className={styles.placeholder}>
-            {run.status === "running" ? (
-              <>
-                Compiling…<span>{run.message}</span>
-              </>
-            ) : run.status === "failed" ? (
-              <>
-                No PDF yet.
-                <span>
-                  The document did not compile; the problems are listed under
-                  the source.
-                </span>
-              </>
-            ) : (
-              <>
-                The PDF appears here.
-                <span>
-                  {engineReady
-                    ? "Compile to typeset the document."
-                    : "The first compile downloads the TeX engine, about 50 MB, once. After that it is kept in this browser and compiling takes a second or two."}
-                </span>
-                <button
-                  className={styles.primary}
-                  disabled={!loaded}
-                  onClick={() => void compile()}
-                >
-                  Compile
-                </button>
-              </>
-            )}
-          </div>
-        }
-      />
+      {format !== "pdf" ? (
+        <TexPreview
+          files={byPath}
+          main={main?.path ?? active?.path ?? ""}
+          entries={entries}
+          plain={format === "text"}
+        />
+      ) : (
+        <PdfView
+          data={pdf}
+          busy={run.status === "running"}
+          name={
+            (main?.file.name ?? "document.tex").replace(/\.[^.]+$/, "") + ".pdf"
+          }
+          empty={
+            <div className={styles.placeholder}>
+              {run.status === "running" ? (
+                <>
+                  Compiling…<span>{run.message}</span>
+                </>
+              ) : run.status === "failed" ? (
+                <>
+                  Could not compile
+                  <button onClick={() => setShowProblems(true)}>
+                    Show problems
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    className={styles.primary}
+                    disabled={!loaded}
+                    onClick={() => void compile()}
+                  >
+                    Compile
+                  </button>
+                  {!engineReady && <span>50 MB download, once</span>}
+                </>
+              )}
+            </div>
+          }
+        />
+      )}
     </div>
   )
 
   return (
     <section className={styles.latex} ref={frame}>
       <header className={styles.head}>
-        <button onClick={() => onOpen(null)} title="All documents and templates">
-          ← Documents
+        <button
+          className={styles.icon}
+          aria-label="All documents"
+          title="All documents"
+          onClick={() => onOpen(null)}
+        >
+          <Icon name="back" size={16} />
         </button>
         <div className={styles.name}>
           <strong title={title}>{title}</strong>
-          <small>
-            {active?.path ?? "no file"}
-            {main && active && main.file.id !== active.file.id
-              ? ` · compiles ${main.path}`
-              : ""}
-          </small>
         </div>
         <span
           className={styles.status}
@@ -963,69 +1183,97 @@ function DocumentView({
             </button>
             <button
               role="tab"
-              aria-selected={showing === "pdf"}
-              onClick={() => setShowing("pdf")}
+              aria-selected={showing === "preview"}
+              onClick={() => setShowing("preview")}
             >
-              PDF
+              Preview
             </button>
           </span>
         )}
-        <label className={styles.check} title="Compile after each pause in typing">
-          <input
-            type="checkbox"
-            checked={auto}
-            onChange={(e) => {
-              setAuto(e.target.checked)
-              try {
-                localStorage.setItem(AUTO, e.target.checked ? "1" : "0")
-              } catch {
-                // It still holds until the page is closed.
-              }
-            }}
-          />
-          Auto
-        </label>
-        <button disabled={!pdf} onClick={() => void savePdf()} title="Keep the PDF as a file beside the document">
-          Save PDF to Files
-        </button>
+        <select
+          aria-label="View as"
+          value={format}
+          onChange={(e) => chooseFormat(e.target.value as Format)}
+        >
+          {Object.entries(FORMATS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
         {run.status === "running" ? (
-          <button onClick={cancelCompile} title="Stop compiling">
-            Stop
-          </button>
+          <button onClick={cancelCompile}>Stop</button>
         ) : (
           <button
-            className={styles.primary}
+            className={format === "pdf" ? styles.primary : undefined}
             disabled={!loaded}
-            onClick={() => void compile()}
+            onClick={() => {
+              chooseFormat("pdf")
+              void compile()
+            }}
             data-primary=""
-            title="Compile (Ctrl+Enter or Ctrl+S in the editor)"
+            title="Compile the PDF (Ctrl+Enter)"
           >
             Compile
           </button>
         )}
+        <Menu
+          label="Document options"
+          className={styles.icon}
+          items={[
+            {
+              label: "Compile while typing",
+              icon: "play",
+              checked: auto,
+              onSelect: () => {
+                setAuto(!auto)
+                try {
+                  localStorage.setItem(AUTO, auto ? "0" : "1")
+                } catch {
+                  // It still holds until the page is closed.
+                }
+              },
+            },
+            {
+              label: "Save PDF to Files",
+              icon: "document",
+              disabled: !pdf,
+              onSelect: () => void savePdf(),
+            },
+            {
+              label: "Download source",
+              icon: "download",
+              disabled: !active,
+              onSelect: () => active && download(active.file.name, text),
+            },
+          ]}
+        >
+          <Icon name="more" size={16} />
+        </Menu>
       </header>
-      {needs.engine && needs.engine !== "pdflatex" && (
+      {format === "pdf" && needs.engine && needs.engine !== "pdflatex" && (
         <p className={styles.notice} role="alert">
-          This document asks for {needs.engine === "xelatex" ? "XeLaTeX" : "LuaLaTeX"}{" "}
-          (fontspec, polyglossia or a magic comment). This compiler has only
-          pdfLaTeX, so it will not compile as it is. Use a pdfLaTeX font from
-          the Fonts tab instead of fontspec.
+          {needs.engine === "xelatex" ? "XeLaTeX" : "LuaLaTeX"} documents cannot
+          be compiled here. Choose a font under Fonts instead of fontspec.
         </p>
       )}
-      {needs.bibTool === "biber" && (
+      {format === "pdf" && needs.bibTool === "biber" && (
         <p className={styles.notice} role="alert">
-          biblatex is set to use Biber, which this compiler does not have. Load
-          it as \usepackage[backend=bibtex]{"{"}biblatex{"}"} and the
-          bibliography will build.
+          Use \usepackage[backend=bibtex]{"{"}biblatex{"}"}: Biber is not
+          available here.
         </p>
       )}
       <div className={styles.body}>
         <aside className={styles.rail} data-open={rail ? "" : undefined}>
-          <div className={styles.tabs} role="tablist" aria-label="Document tools">
-            {railTab("files", "Files")}
-            {railTab("outline", "Outline")}
-            {railTab("packages", "Packages")}
-            {railTab("fonts", "Fonts")}
+          <div
+            className={styles.tabs}
+            role="tablist"
+            aria-label="Document tools"
+          >
+            {railTab("files", "Files", "document")}
+            {railTab("outline", "Outline", "lines")}
+            {railTab("packages", "Packages", "cube")}
+            {railTab("fonts", "Fonts", "text")}
           </div>
           {rail && <div className={styles.panel}>{panel}</div>}
         </aside>
@@ -1046,7 +1294,7 @@ function DocumentView({
               label="Resize source and preview"
             />
           )}
-          {(!narrow || showing === "pdf") && (
+          {(!narrow || showing === "preview") && (
             <div
               className={styles.half}
               style={narrow ? undefined : { flexGrow: 1 - ratio }}
@@ -1057,21 +1305,29 @@ function DocumentView({
         </div>
       </div>
       <footer className={styles.foot}>
-        <button
-          aria-pressed={showProblems}
-          data-errors={errors ? "" : undefined}
-          onClick={() => setShowProblems(!showProblems)}
-          title="Show what TeX reported"
-        >
-          {errors} error{errors === 1 ? "" : "s"} · {warnings} warning
-          {warnings === 1 ? "" : "s"}
-        </button>
-        <span>
-          {counted.words} words · {counted.headings} headings ·{" "}
-          {counted.mathInline + counted.mathDisplay} formulas
-        </span>
-        <span>{ENGINE_NAME}</span>
+        {problems.length > 0 && (
+          <button
+            aria-pressed={showProblems}
+            data-errors={errors ? "" : undefined}
+            onClick={() => setShowProblems(!showProblems)}
+          >
+            {errors
+              ? `${errors} error${errors === 1 ? "" : "s"}`
+              : `${warnings} warning${warnings === 1 ? "" : "s"}`}
+          </button>
+        )}
+        <span>{counted.words} words</span>
       </footer>
+      {picking && (
+        <ImagePicker
+          files={w.files ?? []}
+          onClose={() => setPicking(false)}
+          onPick={(pictures) => {
+            setPicking(false)
+            void addPictures(pictures)
+          }}
+        />
+      )}
     </section>
   )
 }

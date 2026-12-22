@@ -98,7 +98,7 @@ export function entryBanner(
 ) {
   const session = user ? `Signed in as ${user}.` : "Not signed in."
   const hint =
-    "Pick an action with ↑/↓ and Enter, or type a command. 'help' lists them."
+    "Pick an action with Up/Down and Enter, or type a command. 'help' lists them."
   if (flavor === "powershell")
     return [`Iterations PowerShell ${version}`, session, "", hint].join("\n")
   const when = now.toString().slice(0, 24)
@@ -158,7 +158,7 @@ export type BannerInfo = {
 
 /** What the shell prints when it starts. */
 export function banner(flavor: ShellFlavor, info: BannerInfo) {
-  const summary = `${info.tasks} task${info.tasks === 1 ? "" : "s"}, ${info.done} done, ${info.incoming} incoming`
+  const summary = `${info.tasks} ticket${info.tasks === 1 ? "" : "s"}, ${info.done} done, ${info.incoming} incoming`
   if (flavor === "powershell")
     return [
       `Iterations PowerShell ${info.version}`,
@@ -176,7 +176,7 @@ export function banner(flavor: ShellFlavor, info: BannerInfo) {
   return [
     `Welcome to iterations ${info.version} (${info.workspace} workspace)`,
     "",
-    ` * Tasks:    ${summary}`,
+    ` * Tickets:  ${summary}`,
     " * Commands: type 'help'. Tab completes, Ctrl+R searches history.",
     "",
     `Last login: ${when} from web`,

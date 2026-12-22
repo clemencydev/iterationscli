@@ -24,8 +24,10 @@
 }
 .glyph {
   color: var(--dim);
-  font-size: 20px;
-  line-height: 1;
+}
+.glyph svg {
+  max-width: 30px;
+  max-height: 30px;
 }
 .glyph[data-kind="video"] {
   color: #60a5fa;
@@ -92,14 +94,16 @@
   margin: 16px 0 4px !important;
   padding: 0 8px;
   color: var(--dim);
-  font-size: 10px;
-  letter-spacing: 1.2px;
+  font-size: 12px;
 }
 .explorer button.caption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   width: 100%;
   padding: 2px 8px;
   text-align: left;
-  font-size: 10px;
+  font-size: 11px;
 }
 .treeRow {
   display: flex;
@@ -140,17 +144,6 @@ span.twist {
   flex-shrink: 0;
   border-radius: 2px;
   background: var(--dim);
-}
-.none {
-  padding: 2px 8px;
-  color: var(--dim);
-  font-size: 11px;
-}
-.usage {
-  margin-top: 20px !important;
-  padding: 0 8px;
-  color: var(--dim);
-  font-size: 10px;
 }
 .main {
   flex: 1;
@@ -193,7 +186,7 @@ span.twist {
 }
 .eyebrow {
   color: var(--dim);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 1.5px;
   text-transform: uppercase;
   margin-bottom: 6px !important;
@@ -264,7 +257,7 @@ span.twist {
 }
 .explorer .reset {
   padding: 1px 7px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .explorer .danger {
   margin-left: auto;
@@ -352,7 +345,7 @@ span.twist {
 .explorer .tags button {
   max-width: 180px;
   padding: 0 6px;
-  font-size: 10px;
+  font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -360,7 +353,7 @@ span.twist {
 .explorer .move {
   max-width: 150px;
   padding: 4px 6px;
-  font-size: 11px;
+  font-size: 12px;
 }
 @container (max-width: 520px) {
   .explorer .move {
@@ -387,18 +380,23 @@ span.twist {
   display: block;
   margin-top: 8px;
   color: var(--dim);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 @container (min-width: 450px) and (max-width: 650px) {
-  .explorer { flex-direction: row; }
+  .explorer {
+    flex-direction: row;
+  }
   .tree {
     width: 145px;
     max-height: none;
     border-bottom: 0;
     border-right: 1px solid var(--line);
   }
-  .main { padding: 12px; overflow: auto; }
+  .main {
+    padding: 12px;
+    overflow: auto;
+  }
 }
 
 .file[data-missing] {
@@ -413,7 +411,7 @@ span.twist {
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  font-size: 11px;
+  font-size: 12px;
 }
 .linked > span {
   flex: 1;

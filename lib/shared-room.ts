@@ -3,7 +3,7 @@
 // working offline, a dropped connection or a closed tab loses nothing. What
 // the network and the storage are is passed in, so it runs under `node --test`.
 import * as Y from "yjs"
-import { REMOTE, SharedDoc } from "./shared-doc.ts"
+import { LOCAL, QUIET, REMOTE, SharedDoc } from "./shared-doc.ts"
 
 export type Role = "owner" | "editor" | "viewer"
 export type Pulled = {
@@ -64,6 +64,8 @@ export type RoomEvents = {
 }
 
 const FLUSH_AFTER = 150
+/** Typing in a text file is sent a few letters at a time. */
+const FLUSH_TYPING_AFTER = 450
 const SAVE_AFTER = 1000
 /** Largest change sent at once; the server takes a little more. */
 const MAX_SEND = 2_000_000
@@ -105,7 +107,7 @@ export class Room {
       this.flushTimer ??= setTimeout(() => {
         this.flushTimer = undefined
         void this.work()
-      }, FLUSH_AFTER)
+      }, origin === LOCAL || origin === QUIET ? FLUSH_AFTER : FLUSH_TYPING_AFTER)
     })
   }
 

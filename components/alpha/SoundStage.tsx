@@ -3,6 +3,7 @@
 // The sound viewer: play a sound as a game would, set the part that loops and
 // hear whether it goes round cleanly, and see how loud it is. Also the sound
 // groups, which play a different sound each time.
+import Icon from "./Icon"
 import {
   useEffect,
   useEffectEvent,
@@ -236,7 +237,7 @@ export default function SoundStage({
             aria-label={playing ? "Stop" : "Play"}
             title="Play or stop (Space)"
           >
-            {playing ? "❚❚" : PLAY}
+            <Icon name={playing ? "pause" : "play"} size={13} />
           </button>
           <button
             onClick={() => {
@@ -413,20 +414,12 @@ export default function SoundStage({
             </dl>
             {stats.clipped > 2 && (
               <p className={styles.warn}>
-                It hits the limit {stats.clipped.toLocaleString()} times, which
-                can sound distorted.
+                Clips {stats.clipped.toLocaleString()} times
               </p>
             )}
             {stats.leading > 0.05 && stats.leading < length && (
               <p className={styles.warn}>
-                It starts with {Math.round(stats.leading * 1000)} ms of silence.
-                As a sound effect it will feel late.
-              </p>
-            )}
-            {buffer.numberOfChannels > 1 && length < 5 && (
-              <p>
-                Most engines can only place mono sounds in the world. Export a
-                mono version if it should come from somewhere.
+                {Math.round(stats.leading * 1000)} ms of silence at the start
               </p>
             )}
           </Section>
@@ -536,12 +529,6 @@ export function SoundGroups({
       {groups.map((group) => (
         <Group key={group.id} {...{ w, change, onOpen, group }} />
       ))}
-      {!groups.length && (
-        <p className={styles.muted}>
-          A group plays a different sound each time, shifted a little in pitch
-          and volume, so footsteps and hits do not sound like a recording.
-        </p>
-      )}
     </div>
   )
 }
@@ -597,7 +584,7 @@ function Group({
           className={styles.play}
           disabled={!files.length}
           aria-label={`Play ${group.name}`}
-          title="Play one at random. Press it again and again."
+          title="Play one at random"
           onClick={() => void play()}
         >
           {PLAY}
@@ -609,7 +596,7 @@ function Group({
           onSave={(name) => update({ name })}
         />
         <label className={styles.slider}>
-          Pitch ±
+          Pitch
           <input
             type="range"
             min={0}
@@ -621,7 +608,7 @@ function Group({
           <output>{group.pitch} st</output>
         </label>
         <label className={styles.slider}>
-          Volume −
+          Volume
           <input
             type="range"
             min={0}
@@ -635,12 +622,12 @@ function Group({
         <button
           className={styles.remove}
           aria-label={`Delete group ${group.name}`}
-          title="Delete the group. Its files stay."
+          title="Delete group"
           onClick={() =>
             change((current) => deleteSoundGroup(current, group.id))
           }
         >
-          ×
+          <Icon name="close" size={12} />
         </button>
       </div>
       <div className={styles.chips}>
@@ -663,7 +650,7 @@ function Group({
                 })
               }
             >
-              ×
+              <Icon name="close" size={12} />
             </button>
           </span>
         ))}

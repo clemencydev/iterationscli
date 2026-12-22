@@ -4,6 +4,7 @@
 // pinned comments; video takes on-screen text, splits and cuts that export to
 // a video editor; audio takes timed comments; everything takes notes. Saving
 // keeps the original untouched and stores the result as a copy beside it.
+import Icon from "./Icon"
 import {
   useEffect,
   useEffectEvent,
@@ -66,7 +67,7 @@ import {
 } from "@/lib/file-store"
 import { ticketFromMoment } from "@/lib/playtest"
 import { readPlayhead, watchPlayhead, writePlayhead, type VideoPlayhead } from "@/lib/video-playhead"
-import { FileThumb, flattenImage, KIND_GLYPH, ShapeLayer } from "./Shapes"
+import { FileThumb, flattenImage, ShapeLayer } from "./Shapes"
 import styles from "./annotator.module.css"
 
 type Change = (
@@ -188,15 +189,9 @@ function Chooser({ w, onPick, onImport, drafts }: Props) {
         void take(e.dataTransfer.files)
       }}
     >
-      <p className={styles.eyebrow}>MARK IT UP. KEEP THE ORIGINAL.</p>
       <h1>
         Annotate <small>{(w.files ?? []).length}</small>
       </h1>
-      <p className={styles.muted}>
-        Draw and comment on images, cut and caption video for your editor,
-        leave timed comments on audio, and add notes to any other file. Saving
-        makes a copy in Files and leaves the original as it was.
-      </p>
       <div className={styles.chooserBar}>
         <label className={styles.importButton}>
           {busy ? "Importing…" : "Import files…"}
@@ -242,10 +237,6 @@ function Chooser({ w, onPick, onImport, drafts }: Props) {
           {(w.files ?? []).length
             ? "No file matches that filter."
             : "Nothing to annotate yet."}
-          <span>
-            Import files with the button above, or drop them anywhere on this
-            pane. Images, video, audio and every other type are accepted.
-          </span>
         </div>
       )}
     </section>
@@ -428,7 +419,7 @@ function Editor({
     <section className={styles.annotator}>
       <header className={styles.head}>
         <button onClick={() => onPick(null)} title="Back to all files">
-          ← Files
+          <Icon name="back" size={14} /> Files
         </button>
         <div className={styles.name}>
           <strong title={file.name}>{file.name}</strong>
@@ -450,7 +441,7 @@ function Editor({
             <option value="">Open another…</option>
             {others.map((f) => (
               <option key={f.id} value={f.id}>
-                {KIND_GLYPH[fileKind(f.mime, f.name)]} {f.name}
+                {f.name}
               </option>
             ))}
           </select>
@@ -495,12 +486,7 @@ function Editor({
             <div className={styles.placeholder}>Loading…</div>
           ) : url === null ? (
             <div className={styles.placeholder}>
-              This file was imported on another device.
-              <span>
-                Its contents are stored in that browser only, so there is
-                nothing to show here. The comments and edits are still listed
-                beside it.
-              </span>
+              This file has not arrived yet
             </div>
           ) : kind === "image" ? (
             <ImageStage
@@ -576,7 +562,7 @@ function Editor({
                             change((c) => tieFile(c, file.id, id, false))
                           }
                         >
-                          ×
+                          <Icon name="close" size={12} />
                         </button>
                       ) : (
                         <small title="Through the folder this file is in">
@@ -588,11 +574,8 @@ function Editor({
                 })}
                 {places.objects.length > 0 && (
                   <span className={styles.chip}>
-                    whiteboard × {places.objects.length}
+                    Whiteboard {places.objects.length}
                   </span>
-                )}
-                {!tasks.length && !places.objects.length && (
-                  <small>Not tied to a ticket or the whiteboard yet.</small>
                 )}
               </div>
               <div className={styles.row}>
@@ -662,15 +645,10 @@ function Editor({
                         })
                       }
                     >
-                      ×
+                      <Icon name="close" size={12} />
                     </button>
                   </div>
                 ))}
-                {!annotation.pins?.length && (
-                  <small>
-                    Pick the Comment tool and click the picture to pin one.
-                  </small>
-                )}
               </Section>
             )}
             <Section title="Notes" count={notes.length}>
@@ -685,7 +663,7 @@ function Editor({
                       edit({ notes: notes.filter((_, index) => index !== i) })
                     }
                   >
-                    ×
+                    <Icon name="close" size={12} />
                   </button>
                 </div>
               ))}
@@ -715,8 +693,8 @@ function Editor({
                 <button onClick={() => void downloadFile()}>
                   {kind === "image" &&
                   (annotation.shapes?.length || annotation.pins?.length)
-                    ? "Download PNG ↓"
-                    : "Download file ↓"}
+                    ? "Download PNG"
+                    : "Download"}
                 </button>
               </div>
               {kind === "video" && (
@@ -729,21 +707,21 @@ function Editor({
                         download(`${base}.edits.csv`, editsCsv(exported), "text/csv")
                       }
                     >
-                      CSV ↓
+                      CSV
                     </button>
                     <button
                       disabled={!duration}
                       title="CMX 3600 edit decision list: import it as a timeline in Premiere Pro, DaVinci Resolve and others"
                       onClick={() => download(`${base}.edl`, editsEdl(exported))}
                     >
-                      EDL ↓
+                      EDL
                     </button>
                     <button
                       disabled={!duration}
                       title="The on-screen text as subtitles, timed against the edited clip"
                       onClick={() => download(`${base}.srt`, editsSrt(exported))}
                     >
-                      SRT ↓
+                      SRT
                     </button>
                   </div>
                   <label className={styles.inline}>
@@ -759,12 +737,6 @@ function Editor({
                       ))}
                     </select>
                   </label>
-                  <small>
-                    Nothing is re-encoded here. The EDL rebuilds the cuts as a
-                    timeline in your editor, the SRT brings the text in as
-                    captions, and the CSV lists everything. Set the frame rate to
-                    the video&apos;s so timecodes land on the right frames.
-                  </small>
                 </>
               )}
               {kind === "audio" && (
@@ -779,7 +751,7 @@ function Editor({
                       )
                     }
                   >
-                    Comments CSV ↓
+                    Comments CSV
                   </button>
                 </div>
               )}
@@ -1583,10 +1555,6 @@ function MediaStage({
             onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
           />
           <Waveform file={file} progress={duration ? time / duration : 0} />
-          <p>
-            Audio annotation is a work in progress: for now it takes comments
-            at any moment of the recording.
-          </p>
         </div>
       )}
     </div>
@@ -1599,7 +1567,7 @@ function MediaStage({
         <div className={styles.whiteboardTransport}>
           <button type="button" data-primary="" onClick={toggle} disabled={!kept || !sourceUrl || failed}
             aria-label={playing ? "Pause video" : "Play video"}>
-            {playing ? "❚❚" : "▶"}
+            <Icon name={playing ? "pause" : "play"} size={13} />
           </button>
           <input type="range" aria-label="Video position" aria-valuetext={clock(position)}
             min={0} max={kept} step="any" value={position} disabled={!kept}
@@ -1768,7 +1736,7 @@ function MediaStage({
           aria-label={playing ? "Pause" : "Play"}
           data-primary="" title="Play or pause (Space)"
         >
-          {playing ? "❚❚" : "▶"}
+          <Icon name={playing ? "pause" : "play"} size={13} />
         </button>
         <code title={video ? "Source playhead" : "Playhead"}>
           {video ? "Source " : ""}{clock(time)} / {clock(duration)}
@@ -2002,10 +1970,7 @@ function MediaStage({
         >
           <strong>Clip order</strong>
           <span role="status">{selectedClipIndex >= 0
-            ? `Clip ${selectedClipIndex + 1} selected · click Move here, drag, or press ←/→`
-            : segments.length > 1
-              ? "Click a clip to select, or drag to reorder"
-              : "Split the video to create multiple clips"}</span>
+            ? `Clip ${selectedClipIndex + 1} selected` : ""}</span>
           <button type="button" onClick={() => { setPreviewCuts(true); go(segments[0].start, true) }}>Play sequence</button>
           {segments.map((s, i) => {
             const source = sources.find((part) => s.start < part.end)!
@@ -2065,7 +2030,7 @@ function MediaStage({
                       moveClip(i, i - 1)
                     }}
                   >
-                    ←
+                    <Icon name="back" size={14} />
                   </button>
                   <button
                     type="button"
@@ -2077,7 +2042,7 @@ function MediaStage({
                       moveClip(i, i + 1)
                     }}
                   >
-                    →
+                    <Icon name="forward" size={14} />
                   </button>
                 </div>
               </span>
@@ -2103,7 +2068,6 @@ function MediaStage({
           {duration
             ? `${segments.length} clip${segments.length === 1 ? "" : "s"} · ${clock(kept)} of ${clock(duration)} kept`
             : "Reading the video…"}
-          {duration > 0 && " · Click a clip in Clip order to select and move it, or drag a clip to reorder. Middle-drag a text bar to change its timing, or drag the text on the picture to place it."}
         </p>
       )}
       <div className={styles.lists}>
@@ -2167,16 +2131,10 @@ function MediaStage({
                   title="Delete"
                   onClick={() => setEdits(edits.filter((x) => x.id !== e.id))}
                 >
-                  ×
+                  <Icon name="close" size={12} />
                 </button>
               </div>
             ))}
-            {!sorted.length && (
-              <small>
-                Split at the playhead, mark In and Out to cut a section, or add
-                text. Drag text on the picture to place it.
-              </small>
-            )}
           </div>
         )}
         <div className={styles.list}>
@@ -2226,7 +2184,7 @@ function MediaStage({
                       }).finally(() => setTicketing(null))
                     }}
                   >
-                    {m.taskId && openTask?.(m.taskId) ? "▤" : "→ Ticket"}
+                    {m.taskId && openTask?.(m.taskId) ? <Icon name="kanban" size={13} /> : "Make ticket"}
                   </button>
                 )}
                 <button
@@ -2237,7 +2195,7 @@ function MediaStage({
                     edit({ marks: marks.filter((x) => x.id !== m.id) })
                   }
                 >
-                  ×
+                  <Icon name="close" size={12} />
                 </button>
               </div>
             ))}
@@ -2353,7 +2311,7 @@ function Waveform({ file, progress }: { file: FileEntry; progress: number }) {
   if (!peaks)
     return (
       <span className={styles.note} aria-hidden="true">
-        ♪
+        <Icon name="sound" size={28} />
       </span>
     )
   return (
@@ -2405,12 +2363,8 @@ function Preview({
     )
   return (
     <div className={styles.placeholder}>
-      <b aria-hidden="true">{KIND_GLYPH.other}</b>
+      <Icon name="document" size={40} />
       {file.name}
-      <span>
-        This type has no preview here. Add notes beside it, tie it to a ticket
-        or place it on the whiteboard.
-      </span>
     </div>
   )
 }

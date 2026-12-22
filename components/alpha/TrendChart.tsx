@@ -56,12 +56,7 @@ export default function TrendChart({ tasks }: { tasks: Task[] }) {
     <div className={styles.panel}>
       <div className={styles.chartHead}>
         <div>
-          <h2>Tasks completed per day</h2>
-          <p className={styles.muted}>
-            {total
-              ? `${total} completed in the last ${range} days · busiest: ${day(peak.date, true)} (${peak.count})`
-              : `Last ${range} days, by completion date.`}
-          </p>
+          <h2>Tickets completed</h2>
         </div>
         <div className={styles.segmented} role="group" aria-label="Period">
           {RANGES.map((r) => (
@@ -153,8 +148,7 @@ export default function TrendChart({ tasks }: { tasks: Task[] }) {
         </svg>
         {!total && (
           <div className={styles.trendEmpty}>
-            No tasks completed in the last {range} days.
-            <span>Complete a task and it will be plotted here.</span>
+            Nothing completed yet
           </div>
         )}
         {point && active !== null && (
@@ -174,7 +168,7 @@ export default function TrendChart({ tasks }: { tasks: Task[] }) {
         )}
       </div>
       <table className={styles.srOnly}>
-        <caption>Tasks completed per day, last {range} days</caption>
+        <caption>Tickets completed per day, last {range} days</caption>
         <thead>
           <tr>
             <th scope="col">Day</th>

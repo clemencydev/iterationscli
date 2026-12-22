@@ -16,7 +16,7 @@ import { FileThumb } from "./Shapes"
 import styles from "./whiteboard.module.css"
 import {getBlob,useBlobUrl} from "@/lib/file-store"
 import PdfView from "./PdfView"
-import BoardIcon from "./BoardIcon"
+import Icon from "./Icon"
 import DocumentEditor from "./DocumentEditor"
 
 type DragKind = "move" | "resize" | "start" | "end"
@@ -26,7 +26,7 @@ const MIN_SIZE: Partial<Record<WhiteboardObject["kind"], [number, number]>> = {
 }
 const NAMES: Record<WhiteboardObject["kind"], string> = {
   sticky: "sticky note",
-  kanban: "task board",
+  kanban: "ticket board",
   arrow: "arrow",
   document: "document",
   text: "text",
@@ -252,7 +252,7 @@ export default function BoardObject({
               title="Delete arrow"
               onClick={onDelete}
             >
-              <BoardIcon name="delete" size={15} />
+              <Icon name="delete" size={15} />
             </button>
           </div>
         </foreignObject>
@@ -326,11 +326,11 @@ export default function BoardObject({
           }
         }}
       >
-        <BoardIcon name={bare ? "grip" : item.kind} size={16} />
+        <Icon name={bare ? "grip" : item.kind} size={16} />
         {!bare && (
           <span>
             {item.kind === "kanban"
-              ? "Task board"
+              ? "Ticket board"
               : item.kind === "link"
                 ? "Ticket"
                 : item.kind === "file"
@@ -387,7 +387,7 @@ export default function BoardObject({
               aria-label="Reset text color"
               onClick={() => onChange({ color: undefined })}
             >
-              <BoardIcon name="undo" size={14} />
+              <Icon name="undo" size={14} />
             </button>
           )}
         </div>
@@ -427,7 +427,7 @@ export default function BoardObject({
       {file && (
         <button type="button" title="Open in Annotate" aria-label={`Open ${file.name} in Annotate`}
           onClick={() => onOpenFile(file.id)}>
-          <BoardIcon name="open" size={16} />
+          <Icon name="open" size={16} />
         </button>
       )}
       {item.kind === "kanban" && (
@@ -438,12 +438,12 @@ export default function BoardObject({
           title={
             item.locked
               ? "Unlock to move and resize"
-              : "Lock position (tasks remain editable)"
+              : "Lock position (tickets stay editable)"
           }
           aria-pressed={!!item.locked}
           onClick={() => onChange({ locked: !item.locked })}
         >
-          <BoardIcon name={item.locked ? "lock" : "unlock"} size={16} />
+          <Icon name={item.locked ? "lock" : "unlock"} size={16} />
         </button>
       )}
       {item.kind !== "link" && (
@@ -452,7 +452,7 @@ export default function BoardObject({
           aria-label={`Link this ${NAMES[item.kind]} to a ticket`}
           title="Link to a ticket"
         >
-          <BoardIcon name="link" size={16} />
+          <Icon name="link" size={16} />
         </button>
       )}
       <button
@@ -460,7 +460,7 @@ export default function BoardObject({
         aria-label={`Delete ${NAMES[item.kind]}`}
         title="Delete"
       >
-        <BoardIcon name="delete" size={16} />
+        <Icon name="delete" size={16} />
       </button>
     </div>
   )
@@ -518,7 +518,7 @@ export default function BoardObject({
                           title="Open ticket beside the whiteboard"
                           onClick={() => onOpenTask(t.id)}
                         >
-                          <BoardIcon name="open" size={13} />
+                          <Icon name="open" size={13} />
                         </button>
                       </div>
                     </div>
@@ -536,10 +536,10 @@ export default function BoardObject({
                   }}
                 >
                   <input
-                    aria-label={`New task in ${column}`}
+                    aria-label={`New ticket in ${column}`}
                     name="title"
                     required
-                    placeholder="New task…"
+                    placeholder="New ticket"
                   />
                   <button>Add</button>
                 </form>
@@ -596,7 +596,7 @@ export default function BoardObject({
                 className={`${styles.linkState} ${linked.done ? styles.linkDone : ""}`}
                 aria-hidden="true"
               >
-                {linked.done ? "✓" : ""}
+                {linked.done && <Icon name="check" size={12} />}
               </span>
               <span className={styles.linkText}>
                 <strong className={linked.done ? styles.struck : ""}>
@@ -606,15 +606,15 @@ export default function BoardObject({
                   {linked.column} · {linked.id.slice(0, 8)}
                 </small>
               </span>
-              <BoardIcon name="open" size={15} />
+              <Icon name="open" size={15} />
             </button>
           ) : (
             <p className={styles.linkEmpty}>
               {item.taskId
-                ? "This ticket no longer exists. Choose another above."
+                ? "Deleted ticket"
                 : tasks.length
-                  ? "Choose a ticket above. Clicking this node then opens it beside the whiteboard."
-                  : "No tickets yet. Create one on the task board first."}
+                  ? "Choose a ticket"
+                  : "No tickets yet"}
             </p>
           )
         ) : (
@@ -679,7 +679,7 @@ function FilePreview({file}:{file:FileEntry}) {
   },[file.blob,kind])
   return <div className={styles.preview} onKeyDown={e=>e.stopPropagation()}>
     {kind==="audio" && url ? <audio src={url} controls/> :
-      data===null || url===null && kind==="audio" ? "Unavailable on this device" :
+      data===null || url===null && kind==="audio" ? "Not here yet" :
       !data ? "Loading..." :
       kind==="pdf" ? <PdfView data={data} name={file.name}/> :
       <pre>{kind==="text" ? new TextDecoder().decode(data) :

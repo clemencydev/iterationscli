@@ -1,0 +1,195 @@
+/* A LaTeX document as a page to read. */
+.scroll {
+  height: 100%;
+  overflow: auto;
+  padding: 20px;
+  background: var(--surface);
+}
+.sheet,
+.words {
+  max-width: 760px;
+  min-height: 100%;
+  margin: 0 auto !important;
+  padding: 52px 60px 64px;
+  border-radius: 4px;
+  background: #fff;
+  color: #1a1a1a;
+  color-scheme: light;
+  box-shadow: 0 2px 16px #0003;
+  font:
+    16px/1.6 Georgia,
+    "Times New Roman",
+    serif;
+  overflow-wrap: break-word;
+}
+.words {
+  white-space: pre-wrap;
+}
+.sheet :is(h1, h2, h3, h4, h5) {
+  margin: 1.5em 0 0.5em;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+.sheet h1 {
+  font-size: 1.75em;
+}
+.sheet h2 {
+  font-size: 1.35em;
+}
+.sheet h3 {
+  font-size: 1.14em;
+}
+.sheet :is(h4, h5) {
+  font-size: 1em;
+}
+.sheet p {
+  margin: 0 0 0.8em;
+}
+.sheet header {
+  margin-bottom: 1.8em;
+  text-align: center;
+}
+.sheet header h1 {
+  margin-top: 0;
+  font-weight: 400;
+}
+.sheet header p {
+  margin: 0.2em 0;
+}
+.sheet a {
+  color: #1d4ed8;
+  text-decoration: none;
+}
+.sheet a:hover {
+  text-decoration: underline;
+}
+.sheet :is(ul, ol, dl) {
+  margin: 0 0 0.9em;
+  padding-left: 1.7em;
+}
+.sheet ul {
+  list-style: disc;
+}
+.sheet ol {
+  list-style: decimal;
+}
+.sheet li {
+  margin: 0.2em 0;
+}
+.sheet :global(li.marked) {
+  list-style: none;
+}
+.sheet dt {
+  font-weight: 700;
+}
+.sheet table {
+  margin: 0.8em auto;
+  border-collapse: collapse;
+}
+.sheet td {
+  padding: 3px 12px;
+}
+.sheet :global(tr.ruled) td {
+  border-top: 1px solid #555;
+}
+.sheet figure {
+  margin: 1.4em 0;
+  text-align: center;
+}
+.sheet figcaption {
+  margin-top: 0.5em;
+  font-size: 0.92em;
+}
+.sheet img {
+  display: inline-block;
+  max-width: 100%;
+}
+.sheet pre {
+  margin: 0 0 1em;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: 5px;
+  background: #f3f3f3;
+  font:
+    13px/1.55 var(--font-mono),
+    monospace;
+}
+.sheet code {
+  font:
+    0.88em var(--font-mono),
+    monospace;
+}
+.sheet blockquote {
+  margin: 1em 2.4em;
+}
+.sheet :global(.equation) {
+  position: relative;
+  margin: 1em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.sheet :global(.equation) > span:last-child:not([class]) {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  translate: 0 -50%;
+}
+.sheet :global(.abstract) {
+  margin: 0 2.6em 1.8em;
+  font-size: 0.94em;
+}
+.sheet :global(.abstract) > b {
+  display: block;
+  margin-bottom: 0.4em;
+  text-align: center;
+}
+.sheet :global(.theorem) {
+  margin: 1em 0;
+}
+.sheet :global(.theorem) > p {
+  display: inline;
+}
+.sheet nav {
+  display: grid;
+  gap: 3px;
+  margin-bottom: 1.6em;
+}
+.sheet :global(.slide) {
+  margin: 0 0 18px;
+  padding: 22px 26px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+}
+.sheet :global(.slide) h3 {
+  margin-top: 0;
+}
+.sheet :global(.missing) {
+  display: inline-block;
+  padding: 18px 26px;
+  border: 1px dashed #aaa;
+  border-radius: 5px;
+  color: #777;
+  font:
+    12px var(--font-mono),
+    monospace;
+}
+.sheet :global(.fill) {
+  display: inline-block;
+  width: 2.5em;
+}
+.sheet :global(.notes) {
+  margin-top: 2.5em;
+  padding-top: 0.8em;
+  border-top: 1px solid #ccc;
+  font-size: 0.86em;
+}
+@media (max-width: 760px) {
+  .scroll {
+    padding: 0;
+  }
+  .sheet,
+  .words {
+    padding: 28px 22px;
+  }
+}

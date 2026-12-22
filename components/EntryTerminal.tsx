@@ -49,8 +49,8 @@ menu               Show selectable actions
 clear (cls)        Clear the output
 exit               Close this terminal
 
-↑ / ↓      choose an action (Alt+↑/↓ recall history) · Enter runs it
-Tab        complete (again to cycle) · → accepts the suggestion
+Up / Down  choose an action (Alt+Up/Down recall history) · Enter runs it
+Tab        complete (again to cycle) · Right accepts the suggestion
 Ctrl+R     search history · Ctrl+L clear · Ctrl+C cancel · Esc clear the line
 Esc on an empty line, or Ctrl+Y, closes this terminal.`
 
@@ -434,7 +434,7 @@ export default function EntryTerminal({
                     void run(option.command)
                   }}
                 >
-                  <span aria-hidden="true">{i === active ? "❯" : " "}</span>
+                  <span aria-hidden="true">{i === active ? ">" : " "}</span>
                   <b>{option.command}</b>
                   <span>
                     {option.title} · {option.description}

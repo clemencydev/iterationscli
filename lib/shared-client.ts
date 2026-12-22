@@ -133,9 +133,9 @@ function dropHasty(name: string) {
     // Sending it twice is harmless.
   }
 }
-const fromBase64 = (text: string) =>
+export const fromBase64 = (text: string) =>
   Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
-function toBase64(bytes: Uint8Array) {
+export function toBase64(bytes: Uint8Array) {
   let text = ""
   for (let i = 0; i < bytes.length; i += 8192)
     text += String.fromCharCode(...bytes.subarray(i, i + 8192))

@@ -1,6 +1,7 @@
 "use client"
 
 // The account page: who you are here, and everything you can change about it.
+import Icon from "@/components/alpha/Icon"
 import {
   useEffect,
   useState,
@@ -386,7 +387,7 @@ export default function Account() {
           i/ iterations<span>cli</span>
         </Link>
         <Link href="/alpha" className={styles.back}>
-          ← Workspace
+          <Icon name="back" size={14} /> Workspace
         </Link>
       </header>
       {info ? (

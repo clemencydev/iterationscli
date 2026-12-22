@@ -3,7 +3,8 @@
 // The Files view: every file imported into the workspace, in folders. Folders
 // can be colored, nested and made a ticket's folder; each ticket has a folder
 // of its own. The filter looks through every folder at once.
-import { useEffect, useState, type DragEvent, type ReactNode } from "react"
+import Icon from "./Icon"
+import { useState, type DragEvent, type ReactNode } from "react"
 import type { Workspace } from "@/lib/alpha"
 import { assetType } from "@/lib/assets"
 import { describeAnnotation } from "@/lib/annotations"
@@ -25,13 +26,14 @@ import {
   ticketFiles,
   ticketFolder,
   tieFile,
+  renameFile,
   updateFile,
   updateFolder,
   type FileEntry,
   type FileKind,
   type Folder,
 } from "@/lib/files"
-import { download, getBlob, storageEstimate } from "@/lib/file-store"
+import { download, getBlob } from "@/lib/file-store"
 import { canLinkFolders } from "@/lib/disk"
 import type { LinkedFolders } from "@/hooks/use-linked-folders"
 import Menu from "./Menu"
@@ -100,21 +102,8 @@ export default function FileExplorer({
   const [renaming, setRenaming] = useState<string | null>(null)
   const [showTickets, setShowTickets] = useState(true)
   const [limit, setLimit] = useState(PAGE)
-  const [usage, setUsage] = useState<{ usage: number; quota: number } | null>(
-    null
-  )
   const folders = w.folders ?? []
   const files = w.files ?? []
-  const count = files.length
-  useEffect(() => {
-    let current = true
-    void storageEstimate().then((estimate) => {
-      if (current) setUsage(estimate)
-    })
-    return () => {
-      current = false
-    }
-  }, [count])
 
   // A place that no longer exists (deleted folder or ticket) shows everything.
   const folder =
@@ -254,7 +243,7 @@ export default function FileExplorer({
               })
             }
           >
-            {children.length ? (open ? "▾" : "▸") : "·"}
+            {children.length > 0 && <Icon name={open ? "down" : "right"} size={12} />}
           </button>
           <button
             className={styles.treeName}
@@ -267,7 +256,7 @@ export default function FileExplorer({
             />
             <span>{folderName(w, f)}</span>
             {f.linked && (
-              <small title="Linked to a folder on this computer">⇄</small>
+              <Icon name="link" size={12} />
             )}
             <small>{folderFiles(w, f.id).length || ""}</small>
           </button>
@@ -281,7 +270,6 @@ export default function FileExplorer({
 
   const fileRow = (file: FileEntry) => {
     const fileKindName = fileKind(file.mime, file.name)
-    const path = folderPath(w, file.folder)
     const taskIds = fileTasks(w, file)
     const notes = describeAnnotation(file.annotation)
     return (
@@ -310,7 +298,7 @@ export default function FileExplorer({
                 const name = String(
                   new FormData(e.currentTarget).get("name") ?? ""
                 )
-                if (change((current) => updateFile(current, file.id, { name })))
+                if (change((current) => renameFile(current, file.id, name)))
                   setRenaming(null)
               }}
             >
@@ -330,6 +318,11 @@ export default function FileExplorer({
             <button
               className={styles.fileName}
               onClick={() => onAnnotate(file.id)}
+              onKeyDown={(e) => {
+                if (e.key !== "F2") return
+                e.preventDefault()
+                setRenaming(file.id)
+              }}
               title={file.name}
             >
               {file.name}
@@ -340,9 +333,6 @@ export default function FileExplorer({
             {file.disk?.missing ? " · not in your project folder any more" : ""}
             {file.copyOf ? " · annotated copy" : ""}
             {notes ? ` · ${notes}` : ""}
-            {(filtering || everything || file.folder !== folder?.id) && path
-              ? ` · in ${path}`
-              : ""}
           </small>
           {taskIds.length > 0 && (
             <span className={styles.tags}>
@@ -417,7 +407,7 @@ export default function FileExplorer({
                 void getBlob(file.blob).then((blob) =>
                   blob
                     ? download(file.name, blob)
-                    : notify("This file's contents are not on this device.")
+                    : notify("This file has not arrived yet.")
                 ),
             },
             {
@@ -431,7 +421,7 @@ export default function FileExplorer({
             },
           ]}
         >
-          ⋯
+          <Icon name="more" size={16} />
         </Menu>
       </li>
     )
@@ -461,22 +451,18 @@ export default function FileExplorer({
           <span>All files</span>
           <small>{files.length}</small>
         </button>
-        <p className={styles.caption}>FOLDERS</p>
+        <p className={styles.caption}>Folders</p>
         <ul>
           {folders
             .filter((f) => !f.parent && !f.taskId)
             .map((f) => treeRow(f, 0))}
         </ul>
-        {!folders.some((f) => !f.taskId) && (
-          <p className={styles.none}>No folders yet.</p>
-        )}
         <button
           className={styles.caption}
           aria-expanded={showTickets}
           onClick={() => setShowTickets(!showTickets)}
-          title="Every ticket has a folder of its own"
         >
-          {showTickets ? "▾" : "▸"} TICKETS
+          <Icon name={showTickets ? "down" : "right"} size={12} /> Tickets
         </button>
         {showTickets && (
           <ul>
@@ -493,11 +479,10 @@ export default function FileExplorer({
                     data-ghost=""
                     style={{ paddingLeft: 6 }}
                   >
-                    <span className={styles.twist}>·</span>
+                    <span className={styles.twist} />
                     <button
                       className={styles.treeName}
                       onClick={() => onPlace({ type: "task", id: t.id })}
-                      title="This ticket's folder. It is made when something goes in it."
                     >
                       <i className={styles.dot} />
                       <span>{t.title}</span>
@@ -508,27 +493,13 @@ export default function FileExplorer({
               ))}
           </ul>
         )}
-        {showTickets && !w.tasks.length && !ticketFolders.length && (
-          <p className={styles.none}>No tickets yet.</p>
-        )}
-        <p className={styles.usage}>
-          Files are stored in this browser, on this device.
-          {usage &&
-            ` ${formatBytes(usage.usage)} of ${formatBytes(usage.quota)} used.`}
-        </p>
       </aside>
       <div className={styles.main}>
         <div className={styles.head}>
           <div>
-            <p className={styles.eyebrow}>
-              {folder?.parent
-                ? folderPath(w, folder.parent)
-                : task
-                  ? "TICKET FOLDER"
-                  : folder
-                    ? "FOLDER"
-                    : "EVERYTHING IN ONE PLACE"}
-            </p>
+            {folder?.parent && (
+              <p className={styles.eyebrow}>{folderPath(w, folder.parent)}</p>
+            )}
             <h1>
               {folder && !filtering && (
                 <i
@@ -540,13 +511,13 @@ export default function FileExplorer({
             </h1>
           </div>
           {task && !filtering && (
-            <button onClick={() => onOpenTask(task.id)}>Open ticket ↗</button>
+            <button onClick={() => onOpenTask(task.id)}>Open ticket <Icon name="open" size={13} /></button>
           )}
         </div>
         <div className={styles.toolbar}>
           <input
             aria-label="Filter all files"
-            placeholder="Filter every folder by name, folder or type…"
+            placeholder="Search files"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -603,11 +574,11 @@ export default function FileExplorer({
           <div className={styles.linked} role="status">
             <span>
               {links.states[folder.id] === "ready"
-                ? "⇄ Linked to a folder on this computer. Files are read from it as they are now, and nothing is written to it."
+                ? "Linked to a folder on this computer"
                 : links.states[folder.id] === "ask"
-                  ? "The browser needs your permission to read this folder again."
+                  ? "This folder needs permission"
                   : links.states[folder.id] === "gone"
-                    ? "This folder is on another device, or this browser no longer has it. Link it again to see its files."
+                    ? "Folder not found on this computer"
                     : "Looking for the folder…"}
             </span>
             {links.states[folder.id] === "ask" && (
@@ -780,15 +751,10 @@ export default function FileExplorer({
         ) : (
           <div className={styles.empty}>
             {filtering
-              ? "No file matches that filter."
+              ? "No matches"
               : files.length
-                ? "Nothing in here yet."
-                : "No files yet."}
-            <span>
-              {filtering
-                ? "The filter looks through every folder in the workspace."
-                : "Import files with the button above, or drop them here. Drag a file onto a folder to move it."}
-            </span>
+                ? "Empty folder"
+                : "Drop files here"}
           </div>
         )}
       </div>

@@ -1,5 +1,6 @@
 "use client"
 
+import Icon from "./Icon"
 import {
   useEffect,
   useLayoutEffect,
@@ -336,7 +337,7 @@ export default function ShellTerminal({
               onClick={onClose}
               aria-label="Close terminal"
             >
-              ×
+              <Icon name="close" size={12} />
             </button>
           )}
         </header>

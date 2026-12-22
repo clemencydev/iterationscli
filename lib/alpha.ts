@@ -6,6 +6,8 @@ import {
   checklistText,
   columnProgress,
   connectNode,
+  isDoneColumn,
+  setDoneColumn,
   deleteNode,
   dropColumnRefs,
   findNode,
@@ -78,6 +80,9 @@ export type Task = {
   created: string
   completed?: string
   comments: string[]
+  /** Who wrote a comment and when, by its text. Older ones have none. */
+  commentInfo?: Record<string, { by?: string; at: string }>
+  description?: string
   /** Steps inside the ticket; ticking them moves its percentage. */
   checklist?: ChecklistItem[]
   /** The moment of a recording it was made from, in seconds. */
@@ -501,7 +506,7 @@ export function linkObjectToTask(
   const source = w.objects.find((o) => o.id === objectId && o.kind !== "arrow")
   if (!source) throw new Error("Whiteboard item not found.")
   if (taskId !== undefined && !w.tasks.some((t) => t.id === taskId))
-    throw new Error("Task not found.")
+    throw new Error("Ticket not found.")
   const node: WhiteboardObject = {
     id: uid(),
     kind: "link",
@@ -612,6 +617,11 @@ export function normalizeWorkspace(saved: Workspace): Workspace {
         ([column, color]) => columns.has(column) && isHexColor(color)
       )
     ),
+    doneColumns: Object.fromEntries(
+      Object.entries(saved.doneColumns ?? {}).filter(
+        ([column, done]) => columns.has(column) && typeof done === "boolean"
+      )
+    ),
     nodes: Array.isArray(saved.nodes)
       ? saved.nodes
           .filter(
@@ -703,6 +713,8 @@ export type Workspace = Snapshot & {
   updated?: string
   /** Color of each column's completion bar, by column name. */
   columnColors?: Record<string, string>
+  /** Columns that complete a ticket moved into them (or, false, do not). */
+  doneColumns?: Record<string, boolean>
   /** Nodes that combine the completion of several columns. */
   nodes?: ProgressNode[]
   /** The file explorer: folders, and the files imported into the workspace. */
@@ -733,6 +745,7 @@ export function initialWorkspace(): Workspace {
     palette: [...DEFAULT_PALETTE],
     penWidth: 3,
     columnColors: {},
+    doneColumns: {},
     nodes: [],
     folders: [],
     files: [],
@@ -785,8 +798,8 @@ export function revert(w: Workspace, id: string): Workspace {
   )
 }
 export function addTask(w: Workspace, title: string, column = w.columns[0]): Workspace {
-  if (!title.trim()) throw new Error("A task needs a title.")
-  if (!w.columns.includes(column)) throw new Error("Unknown task column.")
+  if (!title.trim()) throw new Error("A ticket needs a title.")
+  if (!w.columns.includes(column)) throw new Error("Unknown column.")
   return {
     ...w,
     tasks: [
@@ -855,8 +868,8 @@ export function addWhiteboardObject(
 }
 export function deleteTask(w: Workspace, id: string): Workspace {
   const task = w.tasks.find((t) => t.id === id)
-  if (!task) throw new Error("Task not found.")
-  const saved = checkpoint(w, `Before deleting task: ${task.title}`)
+  if (!task) throw new Error("Ticket not found.")
+  const saved = checkpoint(w, `Before deleting ticket: ${task.title}`)
   // Its folder stays, as an ordinary folder, with the files that were in it.
   return dropTaskRefs(
     { ...saved, tasks: saved.tasks.filter((t) => t.id !== id) },
@@ -887,18 +900,54 @@ export function updateTask(
   id: string,
   patch: Partial<Task>
 ): Workspace {
-  if (!w.tasks.some((t) => t.id === id)) throw new Error("Task not found.")
+  if (!w.tasks.some((t) => t.id === id)) throw new Error("Ticket not found.")
   return {
     ...w,
     tasks: w.tasks.map((t) => {
       if (t.id !== id) return t
       const next = { ...t, ...patch, id: t.id }
       if (patch.submission === "submitted") next.done = true
+      // Moving it into a column that completes tickets does, and out of it undoes that.
+      if (next.column !== t.column && patch.done === undefined) {
+        if (isDoneColumn(w, next.column)) next.done = true
+        else if (isDoneColumn(w, t.column)) next.done = false
+      }
       if (next.done && !t.done) next.completed = new Date().toISOString()
       if (!next.done) delete next.completed
       return next
     }),
   }
+}
+/** Adds a comment to a ticket, remembering who said it and when. */
+export function addComment(
+  w: Workspace,
+  id: string,
+  text: string,
+  by?: string
+): Workspace {
+  const task = w.tasks.find((t) => t.id === id)
+  if (!task) throw new Error("Ticket not found.")
+  const said = text.trim()
+  if (!said) return w
+  return updateTask(w, id, {
+    comments: [...task.comments, said],
+    commentInfo: {
+      ...task.commentInfo,
+      [said]: { ...(by ? { by } : {}), at: new Date().toISOString() },
+    },
+  })
+}
+export function removeComment(w: Workspace, id: string, index: number) {
+  const task = w.tasks.find((t) => t.id === id)
+  if (!task) throw new Error("Ticket not found.")
+  const comments = task.comments.filter((_, i) => i !== index)
+  const info = Object.entries(task.commentInfo ?? {}).filter(([text]) =>
+    comments.includes(text)
+  )
+  return updateTask(w, id, {
+    comments,
+    commentInfo: info.length ? Object.fromEntries(info) : undefined,
+  })
 }
 export function mergeProposal(w: Workspace, id: string): Workspace {
   const p = w.proposals.find((p) => p.id === id)
@@ -949,7 +998,7 @@ export function parseProposals(raw: string, w: Workspace): Proposal[] {
       x.taskId !== undefined &&
       (typeof x.taskId !== "string" || !w.tasks.some((t) => t.id === x.taskId))
     )
-      throw new Error("The linked task does not exist. Use its full ID.")
+      throw new Error("The linked ticket does not exist. Use its full ID.")
     if (x.done !== undefined && typeof x.done !== "boolean")
       throw new Error("done must be true or false.")
     ids.add(x.id)
@@ -963,28 +1012,30 @@ export function parseProposals(raw: string, w: Workspace): Proposal[] {
   })
 }
 export const HELP = `BOARD
-  board (ls)                          Print the board: columns and their tasks
-  task new "Title"                    Create a task
-  task list                           List every task
-  find "text"                         Search task titles
-  task show <id>                      Print a ticket
-  task open <id>                      Open a ticket beside the current view
-  task done|reopen|submit <id>        Change its status
-  task move <id> "Column"             Move it to a column
-  task rename <id> "New title"        Rename it
-  task comment <id> "Text"            Add a comment
-  task delete <id>                    Delete it (undo from history)
+  board (ls)                          Print the board: columns and their tickets
+  ticket new "Title"                  Create a ticket
+  ticket list                         List every ticket
+  find "text"                         Search ticket titles
+  ticket show <id>                    Print a ticket
+  ticket open <id>                    Open a ticket beside the current view
+  ticket done|reopen|submit <id>      Change its status
+  ticket move <id> "Column"           Move it to a column
+  ticket rename <id> "New title"      Rename it
+  ticket describe <id> "Text"         Write its description
+  ticket comment <id> "Text"          Add a comment
+  ticket delete <id>                  Delete it (undo from history)
   check list|add|done|undo|remove     Checklist inside a ticket:
                                       check add <id> "Step" · check done <id> 2
   column list|new|rename|delete       column rename "Column" "New name"
   column color "Column" #hex|reset    Color of the column's completion bar
+  column done "Column" on|off         Whether moving a ticket there completes it
   progress                            Every column's bar with each ticket's share
   node list|new|connect|disconnect    A node combines the completion of columns:
        color|rename|delete            node new "Release" "Backlog" "Done"
                                       node connect "Release" "In progress"
                                       node color "Release" #hex|reset
   label list|new|add|color            label new "Name" global|local [#hex]
-                                      label add <task-id> "Name" · label color "Name" #hex
+                                      label add <ticket-id> "Name" · label color "Name" #hex
 PROJECT
   project new "Name" [general|app|2d|3d]  Folders, a review column, labels, starter
                                       features and a document to plan in
@@ -994,7 +1045,7 @@ PROJECT
   feature need "Search" image "Icon"  A file it needs: image video document sound
                                       model animation sprite texture other
   feature fill "Search" "Icon" <file-id>   The file that fills the need
-  feature ticket "Search" "Title"|<task-id>  A new ticket for it, or an existing one
+  feature ticket "Search" "Title"|<ticket-id>  A new ticket for it, or an existing one
   feature next                        What is ready to start, and what is blocked
 GAME
   game new "Name" [2d|3d]             A project set up for a game, with a table of enemies
@@ -1007,7 +1058,7 @@ GAME
   table export "Name" [json|csv]      Download one
 WHITEBOARD
   wb add sticky|text|document|kanban|arrow "Optional text"
-  wb add link <task-id>               Ticket node; click it to open the ticket
+  wb add link <ticket-id>               Ticket node; click it to open the ticket
   wb add file <file-id>               A file from the explorer, on the whiteboard
   wb list                             Every whiteboard item, arrow and drawing with its ID
   link <from> <to> [style] ["label"]  Connect two items. Style: directed (default),
@@ -1020,9 +1071,9 @@ FILES
   files ["filter"]                    The explorer as text; a filter searches every folder
   folder list|new|color|rename        folder new "Name" [#hex] ["Parent folder"]
          ticket|delete                folder color "Name" #hex|reset
-                                      folder ticket "Name" <task-id>|none
+                                      folder ticket "Name" <ticket-id>|none
   file open|current [file-id]        Open a file in Annotate, or show the active one
-  file tie|untie [file-id] <task-id> Tie/untie a file (or current file) to a ticket
+  file tie|untie [file-id] <ticket-id> Tie/untie a file (or current file) to a ticket
   file download [file-id] [format]    Download a file (or csv|edl|srt for video)
   file move <file-id> "Folder"|/      Move it to a folder (/ is the top level)
   file rename|delete <file-id>        file rename <file-id> "New name"
@@ -1040,7 +1091,7 @@ VIEWS
   hsplit [view]                       Split top and bottom
   close <view> · only                 Close a pane · keep only this one
                                       Views also answer to whiteboard, statistics,
-                                      incoming, customize, tasks, notes, explorer,
+                                      incoming, customize, tickets, notes, explorer,
                                       annotations, map, level, sprites, sounds
 HISTORY
   undo · redo                         Step back and forward (Ctrl+Z · Ctrl+Shift+Z)
@@ -1059,13 +1110,13 @@ SHELL
   confetti [on|off|toggle|test]       Confetti when a ticket or anything reaches 100%
   shell auto|powershell|bash|zsh      Change how this terminal looks
   tab <view> / tab new <view> / tab next / tab prev / tab close [view]
-  Use a unique quoted task title or board item name in place of an ID.
+  Use a unique quoted ticket title or board item name in place of an ID.
   history · pwd · whoami · clear (cls) · exit · help
 KEYS
-  Tab        complete (again to cycle, Shift+Tab back) · → accepts the suggestion
-  ↑ / ↓      previous / next command · Ctrl+R search history
+  Tab        complete (again to cycle, Shift+Tab back) · Right accepts the suggestion
+  Up / Down  previous / next command · Ctrl+R search history
   Ctrl+L     clear · Ctrl+C cancel · Esc clear the line
-  Home/End   start / end of line (Ctrl+A/E in bash and zsh) · Alt+←/→ by word
+  Home/End   start / end of line (Ctrl+A/E in bash and zsh) · Alt+Left/Right by word
   Ctrl+U/K   cut to start / end of line · Ctrl+Backspace cut a word
   Ctrl+\`     jump to the prompt · Ctrl+Y terminal window
   Ctrl+\\     split side by side · Ctrl+Shift+\\ split top and bottom (V / H outside text)
@@ -1075,7 +1126,7 @@ Quote names with spaces. IDs can be unique prefixes.`
 
 /** What each section of HELP is about, in the order `help` lists them. */
 export const HELP_SECTIONS: Record<string, string> = {
-  board: "Tasks, columns, checklists, labels, progress",
+  board: "Tickets, columns, checklists, labels, progress",
   project: "Setting up a project, the feature map",
   game: "Assets, sounds, scenes, tables",
   whiteboard: "Whiteboard items, arrows and drawings",
@@ -1088,8 +1139,8 @@ export const HELP_SECTIONS: Record<string, string> = {
 }
 /** Other names for a section. Commands find theirs by themselves. */
 const HELP_ALIASES: Record<string, string> = {
+  task: "board",
   tasks: "board",
-  ticket: "board",
   tickets: "board",
   kanban: "board",
   features: "project",
@@ -1109,7 +1160,7 @@ const HELP_ALIASES: Record<string, string> = {
   keyboard: "keys",
 }
 /**
- * `help` lists the sections, `help board` (or `help task`, any command in it)
+ * `help` lists the sections, `help board` (or `help ticket`, any command in it)
  * prints one, and `help all` prints everything.
  */
 export function help(topic = ""): string {
@@ -1189,6 +1240,8 @@ const VIEW_ALIASES: Record<string, View> = {
   term: "terminal",
   shell: "terminal",
   tasks: "board",
+  ticket: "board",
+  tickets: "board",
   kanban: "board",
   taskboard: "board",
   canvas: "whiteboard",
@@ -1294,7 +1347,7 @@ function taskLine(w: Workspace, t: Task) {
     : ""
   return `${shortId(t.id)}  [${t.done ? "x" : " "}] ${t.title}${steps}${labels}`
 }
-/** The board as text: every column with its tasks. */
+/** The board as text: every column with its tickets. */
 export function boardText(w: Workspace) {
   return w.columns
     .map((column) => {
@@ -1330,6 +1383,9 @@ export function ticketText(w: Workspace, t: Task) {
   return [
     `${shortId(t.id)}  ${t.title}`,
     ...rows.map(([name, value]) => `  ${name.padEnd(11)}${value}`),
+    ...(t.description
+      ? ["", ...t.description.split("\n").map((line) => `  ${line}`), ""]
+      : []),
     ...(list.length
       ? [
           `  ${"Checklist".padEnd(11)}${list.filter((item) => item.done).length}/${list.length}`,
@@ -1353,7 +1409,7 @@ export function statsText(w: Workspace) {
     ...w.columns.map((c) => w.tasks.filter((t) => t.column === c).length)
   )
   return [
-    `${total} task${total === 1 ? "" : "s"} · ${done} done (${total ? Math.round((done / total) * 100) : 0}%) · ${waiting.length} awaiting submission`,
+    `${total} ticket${total === 1 ? "" : "s"} · ${done} done (${total ? Math.round((done / total) * 100) : 0}%) · ${waiting.length} awaiting submission`,
     ...w.columns.map((column) => {
       const count = w.tasks.filter((t) => t.column === column).length
       return `  ${column.padEnd(width)}  [${"#".repeat(Math.round((count / most) * 20)).padEnd(20, ".")}] ${count}  ·  ${columnProgress(w, column).percent}% complete`
@@ -1490,7 +1546,7 @@ export function execute(
     }
     if (!Object.hasOwn(aliases, args[0]))
       throw new Error(
-        'Use wb add sticky|kanban|arrow|document|text "Optional text", wb add link <task-id> or wb add file <file-id>.'
+        'Use wb add sticky|kanban|arrow|document|text "Optional text", wb add link <ticket-id> or wb add file <file-id>.'
       )
     if (aliases[args[0]] === "file") {
       const file = args[1]
@@ -1600,7 +1656,7 @@ export function execute(
     return result(
       w,
       found.map((t) => `${taskLine(w, t)} · ${t.column}`).join("\n") ||
-        `No task matches "${needle}".`
+        `No ticket matches "${needle}".`
     )
   }
   if (verb === "log")
@@ -1671,7 +1727,7 @@ export function execute(
       )
     if (choice === "test" || choice === "now")
       return {
-        ...result(w, on ? "🎉" : "🎉 (confetti is off; this was a test.)"),
+        ...result(w, on ? "Confetti!" : "Confetti! (It is off; this was a test.)"),
         celebrate: true,
       }
     const next =
@@ -1686,7 +1742,7 @@ export function execute(
   if (verb === "check") {
     if (!["list", "add", "done", "undo", "remove"].includes(sub ?? ""))
       throw new Error(
-        'Use check list|add|done|undo|remove <task-id>, then "text" to add or an item number.'
+        'Use check list|add|done|undo|remove <ticket-id>, then "text" to add or an item number.'
       )
     const task = resolve(w.tasks, args[0])
     if (sub === "list") return result(w, checklistText(task))
@@ -1721,7 +1777,7 @@ export function execute(
         nodes
           .map((node) => {
             const p = nodeProgress(w, node)
-            return `${shortId(node.id)}  ${node.name}  ${bar(p.percent)} ${p.percent}%  ${p.done}/${p.total} done  ← ${nodeColumns(w, node).join(" + ") || "no columns"}`
+            return `${shortId(node.id)}  ${node.name}  ${bar(p.percent)} ${p.percent}%  ${p.done}/${p.total} done  <- ${nodeColumns(w, node).join(" + ") || "no columns"}`
           })
           .join("\n") ||
           'No nodes yet. Try node new "Release" "Backlog" "Done".'
@@ -1978,7 +2034,7 @@ export function execute(
         ...result(w, `Placed "${target.name}" on the whiteboard.`),
         placeFile: target.id,
       }
-    throw new Error("Use clip [current|tie <task-id>|untie <task-id>|download [file|csv|edl|srt]|whiteboard].")
+    throw new Error("Use clip [current|tie <ticket-id>|untie <ticket-id>|download [file|csv|edl|srt]|whiteboard].")
   }
   if (verb === "file") {
     if (sub === "current") return result(w, describeFile(currentFile()))
@@ -2053,23 +2109,24 @@ export function execute(
         ? (() => {
             const p = w.proposals.find((p) => p.id === item.id)!
             const old = w.tasks.find((t) => t.id === p.taskId)
-            return `${p.source}: ${old ? `Update "${old.title}" → "${p.title}"${p.done !== undefined ? `; done: ${old.done} → ${p.done}` : ""}` : `Create "${p.title}"`}`
+            return `${p.source}: ${old ? `Update "${old.title}" -> "${p.title}"${p.done !== undefined ? `; done: ${old.done} -> ${p.done}` : ""}` : `Create "${p.title}"`}`
           })()
-        : "Restore tasks, columns, labels, drawing, notes, features, scenes and tables. Current work will be checkpointed."
+        : "Restore tickets, columns, labels, drawing, notes, features, scenes and tables. Current work will be checkpointed."
     return {
       ...result(w, `${description}\n${verb} ${item.id.slice(0, 8)}? [Y/N]`),
       confirm: { type: verb, id: item.id },
     }
   }
-  if (verb === "task") {
+  // `task` is what tickets were called before.
+  if (verb === "ticket" || verb === "task") {
     if (sub === "new")
-      return result(addTask(w, args.join(" ")), "Task created.")
+      return result(addTask(w, args.join(" ")), "Ticket created.")
     if (sub === "list")
       return result(
         w,
         w.tasks
           .map((t) => `${taskLine(w, t)} · ${t.column}`)
-          .join("\n") || 'No tasks yet. Try task new "Your first task".'
+          .join("\n") || 'No tickets yet. Try ticket new "Your first ticket".'
       )
     const task = resolve(w.tasks, args[0])
     if (sub === "show") return result(w, ticketText(w, task))
@@ -2077,21 +2134,28 @@ export function execute(
       return { ...result(w, `Opened "${task.title}".`), ticket: task.id }
     if (sub === "rename") {
       const title = args.slice(1).join(" ").trim()
-      if (!title) throw new Error('Use task rename <id> "New title".')
-      return result(updateTask(w, task.id, { title }), "Task renamed.")
+      if (!title) throw new Error('Use ticket rename <id> "New title".')
+      return result(updateTask(w, task.id, { title }), "Ticket renamed.")
     }
     if (sub === "comment") {
       const comment = args.slice(1).join(" ").trim()
-      if (!comment) throw new Error('Use task comment <id> "Text".')
+      if (!comment) throw new Error('Use ticket comment <id> "Text".')
       return result(
         updateTask(w, task.id, { comments: [...task.comments, comment] }),
         "Comment added."
       )
     }
+    if (sub === "describe")
+      return result(
+        updateTask(w, task.id, {
+          description: args.slice(1).join(" ").trim() || undefined,
+        }),
+        "Description saved."
+      )
     if (sub === "delete")
       return result(
         deleteTask(w, task.id),
-        "Task deleted. Restore its checkpoint in History to undo."
+        "Ticket deleted. Restore its checkpoint in History to undo."
       )
     if (sub === "done" || sub === "reopen")
       return result(
@@ -2106,14 +2170,26 @@ export function execute(
     if (sub === "move" && w.columns.includes(args.slice(1).join(" ")))
       return result(
         updateTask(w, task.id, { column: args.slice(1).join(" ") }),
-        "Task moved."
+        "Ticket moved."
       )
   }
   if (verb === "column" && sub === "delete") {
     const next = deleteColumn(w, args.join(" "))
     return result(
       next,
-      `Column deleted. Its tasks were moved to "${next.columns[0]}". Restore its checkpoint in History to undo.`
+      `Column deleted. Its tickets were moved to "${next.columns[0]}". Restore its checkpoint in History to undo.`
+    )
+  }
+  if (verb === "column" && sub === "done") {
+    const column = args.slice(0, -1).join(" ")
+    const on = args.at(-1)?.toLowerCase()
+    if (on !== "on" && on !== "off")
+      throw new Error('Use column done "Column" on|off.')
+    return result(
+      setDoneColumn(w, column, on === "on"),
+      on === "on"
+        ? `Tickets moved to "${column}" are completed.`
+        : `Moving a ticket to "${column}" leaves it open.`
     )
   }
   if (verb === "column" && sub === "new")

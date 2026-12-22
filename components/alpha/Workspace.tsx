@@ -29,18 +29,14 @@ import {
   type RemixiconComponentType,
 } from "@remixicon/react"
 import {
-  addColumn,
   addPaletteColor,
   addTask,
   addWhiteboardObject,
   resolveArrow,
   resolveView,
   deleteLabel,
-  deleteTask,
-  deleteColumn,
   checkpoint,
   DEFAULT_PALETTE,
-  boardNeighbour,
   describeObject,
   drawingGroups,
   execute,
@@ -53,12 +49,10 @@ import {
   isHexColor,
   isWorkspace,
   linkObjectToTask,
-  ticketWhiteboardItems,
   mergeProposal,
   normalizeWorkspace,
   parseProposals,
   removePaletteColor,
-  renameColumn,
   revert,
   setLabelColor,
   THEMES,
@@ -105,12 +99,16 @@ import styles from "./workspace.module.css"
 import { useTheme } from "next-themes"
 import dynamic from "next/dynamic"
 import Link from "next/link"
+import Board from "./Board"
+import Icon from "./Icon"
+import LiveCursors, { Avatar, People } from "./LiveCursors"
+import Ticket from "./Ticket"
 import Whiteboard from "./Whiteboard"
 import { applySelection } from "@/lib/whiteboard-selection"
 import Menu from "./Menu"
 import TrendChart from "./TrendChart"
 import ShellTerminal, { type LogEntry } from "./ShellTerminal"
-import { Divider, PaneChooser, PaneTree, STACKED, VIEW_DRAG } from "./Panes"
+import { Divider, PaneChooser, PaneTree, VIEW_DRAG } from "./Panes"
 import {
   closePane,
   findBlank,
@@ -130,19 +128,8 @@ import {
 } from "@/lib/panes"
 import { useAuthenticate } from "@/hooks/use-authenticate"
 import {
-  addChecklistItem,
-  addNode,
-  columnProgress,
-  connectNode,
-  deleteNode,
-  nodeColumns,
   nodeProgress,
-  removeChecklistItem,
-  setColumnColor,
   completions,
-  taskProgress,
-  updateChecklistItem,
-  updateNode,
 } from "@/lib/progress"
 import { confetti } from "@/lib/confetti"
 import {
@@ -156,12 +143,10 @@ import {
   isTexSource,
   projectFiles,
   texProjects,
-  ticketFiles,
   usedBlobs,
 } from "@/lib/files"
 import { download, getBlob, keepStorage, mediaSize, pruneBlobs, putBlob } from "@/lib/file-store"
 import {
-  clock,
   editsCsv,
   editsEdl,
   editsSrt,
@@ -171,9 +156,7 @@ import {
 import { assetType } from "@/lib/assets"
 import {
   featureStatus,
-  linkFeatureTask,
   STATE_NAMES,
-  taskFeatures,
 } from "@/lib/features"
 import { addScene, addSceneObject } from "@/lib/scene"
 import { writePlayhead } from "@/lib/video-playhead"
@@ -181,7 +164,6 @@ import { useLinkedFolders } from "@/hooks/use-linked-folders"
 import AssetView from "./AssetView"
 import BalanceView from "./BalanceView"
 import FeatureMap from "./FeatureMap"
-import { PLAY } from "./game-parts"
 import { DEFAULT_SCHEME, SCHEMES } from "@/lib/themes"
 import { useSiteScheme } from "@/lib/theme-client"
 import Annotator from "./Annotator"
@@ -190,12 +172,13 @@ import { createLatexProject } from "@/lib/latex-project"
 import { TEMPLATES } from "@/lib/latex"
 import FloatingFiles from "./FloatingFiles"
 import Sharing from "./Sharing"
+import { useSharedFiles } from "@/hooks/use-shared-files"
 import { useSharedWorkspace } from "@/hooks/use-shared-workspace"
+import type { Person } from "@/lib/presence"
 import { comeBackTo, sharedBlobs, sharedHref } from "@/lib/shared-client"
 import { LOCAL, personal, QUIET } from "@/lib/shared-doc"
 import type { RoomStatus } from "@/lib/shared-room"
 import FileExplorer, { type Place } from "./FileExplorer"
-import { FileThumb } from "./Shapes"
 import {
   banner,
   builtin,
@@ -217,13 +200,13 @@ const SceneView = dynamic(() => import("./SceneView"), {
 
 const STORAGE = "iterationscli.alpha.v1"
 const actions = {
-  terminal:"Clear terminal", board:"Focus new task", ticket:"Focus ticket title",
+  terminal:"Clear terminal", board:"New ticket", ticket:"Edit ticket title",
   whiteboard:"Add sticky note", annotate:"Play or pause media", latex:"Compile document"
 }
 const shortcutStorage = "iterations.focus-shortcuts.v1"
 const names: Record<View, string> = {
   terminal: "Terminal",
-  board: "Task board",
+  board: "Tickets",
   whiteboard: "Whiteboard",
   features: "Feature map",
   scene: "Scene builder",
@@ -260,6 +243,7 @@ function ViewIcon({ view }: { view: View }) {
 }
 /** Views that fill their pane and do their own scrolling. */
 const FILLING = new Set<View>([
+  "board",
   "features",
   "scene",
   "assets",
@@ -269,21 +253,21 @@ const FILLING = new Set<View>([
   "latex",
 ])
 const syncText: Record<SyncStatus, string> = {
-  checking: "Autosave enabled · checking account sync…",
-  local: "Autosave enabled · local workspace",
-  "signed-out": "Autosave enabled · local workspace · sign in to sync",
-  synced: "Autosave enabled · synced to your account",
-  saving: "Saving to your account…",
-  error: "Saved in this browser · account sync is unavailable right now",
+  checking: "Checking…",
+  local: "Saved in this browser",
+  "signed-out": "Saved in this browser",
+  synced: "Saved",
+  saving: "Saving…",
+  error: "Saved in this browser only",
 }
 const sharedText: Record<RoomStatus, string> = {
-  opening: "Opening the shared workspace…",
-  synced: "Shared · up to date",
-  saving: "Shared · saving…",
-  offline: "Offline · changes are kept here and sent when you are back",
-  "signed-out": "Signed out · sign in to keep sharing",
+  opening: "Opening…",
+  synced: "Saved",
+  saving: "Saving…",
+  offline: "Offline. Changes send when you are back",
+  "signed-out": "Signed out",
   gone: "You are no longer in this workspace",
-  reset: "Opening the shared workspace…",
+  reset: "Opening…",
   refused: "Your latest change could not be shared",
 }
 const VIEW_ONLY = "You can view this workspace but not change it."
@@ -299,6 +283,22 @@ const LAYOUT_STORAGE = "iterations:layout"
 const SIDEBAR_STORAGE = "iterations:sidebar"
 const labelStyle = (label: Label) =>
   ({ "--label": label.color }) as CSSProperties
+
+/**
+ * Confetti for whatever an edit finished: a ticket completed, or a column,
+ * node or the whole board reaching 100%.
+ */
+function celebrate(before: WorkspaceData, after: WorkspaceData) {
+  if (!confettiOn(after)) return
+  const finished = completions(before, after)
+  if (!finished.length) return
+  const big = finished.filter((c) => c.kind !== "task").length
+  confetti({ size: 1 + big, accent: after.accent })
+}
+
+/** Brings the open tab into the part of the bar that shows. */
+const showTab = (tab: HTMLElement | null) =>
+  tab?.scrollIntoView({ block: "nearest", inline: "nearest" })
 
 /** A shared workspace's name as one word, for prompts. */
 const workspaceSlug = (name = "") =>
@@ -349,7 +349,6 @@ export default function Workspace({ shared }: { shared?: string }) {
   /** The folder the file explorer is showing. */
   const [explorerOpen, setExplorerOpen] = useState(false)
   const [filePlace, setFilePlace] = useState<Place>({ type: "all" })
-  const [renamingNode, setRenamingNode] = useState<string | null>(null)
   /** What each game view has open: a feature, scene, file or table. */
   const [showing, setShowing] = useState<Partial<Record<View, string | null>>>(
     {}
@@ -390,8 +389,6 @@ export default function Workspace({ shared }: { shared?: string }) {
   const [sideRatio, setSideRatio] = useState(0.62)
   /** The view the terminal last `cd`-ed to. */
   const [cwd, setCwd] = useState<View | null>(null)
-  /** The ticket the arrow keys are on, on the task board. */
-  const [boardCursor, setBoardCursor] = useState<string | null>(null)
   /** Pane to move keyboard focus into once it has rendered. */
   const pendingFocus = useRef<string | null>(null)
   /** The pane commands open views in, and the view they last put there. */
@@ -422,16 +419,16 @@ export default function Workspace({ shared }: { shared?: string }) {
     left: number
     top: number
   } | null>(null)
-  const cycleTerminalMode = () => {
-    setTerminalMode((mode) =>
-      mode === "modal" ? "floating" : mode === "floating" ? "split" : "modal"
-    )
-    setTerminalOpen(true)
-  }
   const terminalDialog = useRef<HTMLDialogElement>(null)
   const mainPrompt = useRef<HTMLInputElement>(null)
   const popupPrompt = useRef<HTMLInputElement>(null)
   const [notice, setNotice] = useState("")
+  // Long enough to read, then out of the way.
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(""), 4000 + notice.length * 50)
+    return () => clearTimeout(timer)
+  }, [notice])
   const [selected, setSelected] = useState<string | null>(null)
   const [whiteboardFocus, setWhiteboardFocus] = useState<{
     id: string
@@ -448,10 +445,6 @@ export default function Workspace({ shared }: { shared?: string }) {
   const [deviceShell, setDeviceShell] = useState<ShellFlavor>("bash")
   const shell = shellChoice === "auto" ? deviceShell : shellChoice
   const { user } = useAuthenticate() ?? {}
-  const [query, setQuery] = useState("")
-  const [labelFilter, setLabelFilter] = useState("")
-  const [needsSubmission, setNeedsSubmission] = useState(false)
-  const [renaming, setRenaming] = useState<string | null>(null)
   const [pendingJson, setPendingJson] = useState("")
   const [font, setFont] = useState<SavedFont | null>(null)
   const [fontInput, setFontInput] = useState("")
@@ -575,10 +568,29 @@ export default function Workspace({ shared }: { shared?: string }) {
   }, [w, ready, shared])
   /** This browser's own settings are in place, so a shared workspace may open. */
   const [settled, setSettled] = useState(false)
-  const { state: sharing, room } = useSharedWorkspace(
+  const [username, setUsername] = useState<string | null>(null)
+  /** What the others in a shared workspace are told about this person. */
+  const me = useMemo(
+    () => ({
+      name: username ?? "Someone",
+      view,
+      ticket: selected ?? splitTask,
+    }),
+    [username, view, selected, splitTask]
+  )
+  const {
+    state: sharing,
+    room,
+    presence,
+    people,
+    awareness,
+  } = useSharedWorkspace(
     settled ? shared : undefined,
     (contents, first) => {
       const next = { ...live.current, ...contents }
+      // What somebody else finished is celebrated here too.
+      if (!first && document.visibilityState === "visible")
+        celebrate(live.current, next)
       live.current = next
       setW(next)
       if (!first) return
@@ -595,7 +607,8 @@ export default function Workspace({ shared }: { shared?: string }) {
         },
       ])
       setReady(true)
-    }
+    },
+    me
   )
   const [sharingOpen, setSharingOpen] = useState(false)
   /** What to call this workspace in a prompt. */
@@ -615,10 +628,9 @@ export default function Workspace({ shared }: { shared?: string }) {
     if (!kept) return
     setAsideList(readAside())
     setNotice(
-      "Opened the workspace from your account. What was in this browser is kept under Customize → Your data."
+      "Opened the workspace from your account. What was in this browser is kept in Customize, under Your data."
     )
   })
-  const [username, setUsername] = useState<string | null>(null)
   const signedIn = sync === "synced" || sync === "saving" || (!!shared && ready)
   useEffect(() => {
     if (!signedIn) return
@@ -797,6 +809,32 @@ export default function Workspace({ shared }: { shared?: string }) {
         open.status !== "reset")
     )
   }
+  const sending = useSharedFiles(
+    shared,
+    room,
+    w,
+    ready,
+    sharing?.role !== "viewer",
+    setNotice
+  )
+  const whereabouts = (person: Person) =>
+    names[person.view as View] ?? "this workspace"
+  /** Goes to where somebody else is working. */
+  const follow = (person: Person) => {
+    if (person.ticket && w.tasks.some((t) => t.id === person.ticket)) {
+      setSelected(null)
+      setSplitTask(person.ticket)
+    }
+    if (!(VIEWS as string[]).includes(person.view)) return
+    open(person.view as View)
+    const at = person.path[person.path.length - 1]
+    if (person.view === "whiteboard" && at?.anchor === "board")
+      setBoardCamera((camera) => ({
+        ...camera,
+        x: boardSize.current.width / 2 - at.x * 1000 * camera.zoom,
+        y: boardSize.current.height / 2 - at.y * camera.zoom,
+      }))
+  }
   /**
    * Every edit to the workspace goes through here so it can be undone. Edits
    * that follow each other closely (a drag, a burst of typing) are one step.
@@ -823,17 +861,6 @@ export default function Workspace({ shared }: { shared?: string }) {
     celebrate(live.current, stamped)
     live.current = stamped
     setW(stamped)
-  }
-  /**
-   * Confetti for whatever an edit finished: a ticket checked off, or a
-   * column, node or the whole board reaching 100%.
-   */
-  const celebrate = (before: WorkspaceData, after: WorkspaceData) => {
-    if (!confettiOn(after)) return
-    const finished = completions(before, after)
-    if (!finished.length) return
-    const big = finished.filter((c) => c.kind !== "task").length
-    confetti({ size: 1 + big, accent: after.accent })
   }
   /** Steps back (undo) or forward (redo). Returns false at either end. */
   const travel = (direction: "undo" | "redo") => {
@@ -1022,7 +1049,7 @@ export default function Workspace({ shared }: { shared?: string }) {
   }
   const undo = () => {
     const done = travel("undo")
-    setNotice(done ? "Undone. Ctrl+Shift+Z redoes." : "Nothing to undo.")
+    setNotice(done ? "Undone." : "Nothing to undo.")
     return done
   }
   const redo = () => {
@@ -1247,7 +1274,7 @@ export default function Workspace({ shared }: { shared?: string }) {
         return
       }
       const blob = await getBlob(target.blob)
-      if (!blob) return setNotice("This file's contents are not on this device.")
+      if (!blob) return setNotice("This file has not arrived yet. Whoever added it needs to open the workspace once.")
       download(target.name, blob)
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not download.")
@@ -1278,7 +1305,7 @@ export default function Workspace({ shared }: { shared?: string }) {
             : o
         ),
       }
-    }, "Placed on the whiteboard.")
+    }, "Added to the whiteboard.")
   // Workspace-wide keys. The listener is registered once, so it reaches the
   // current state through this ref.
   const keys = useRef({
@@ -1816,11 +1843,11 @@ export default function Workspace({ shared }: { shared?: string }) {
             </Link>
             <button
               className={styles.switcher}
-              title="Switch workspace, or share this one"
+              title="Workspaces"
               onClick={() => setSharingOpen(true)}
             >
               <span>{shared ? sharing?.name || "Shared" : "Personal"}</span>
-              <small>{shared ? "Shared" : "Share"}</small>
+              <Icon name="people" size={15} />
             </button>
           </>
         )}
@@ -1844,11 +1871,10 @@ export default function Workspace({ shared }: { shared?: string }) {
                     className={styles.navHidden}
                     aria-expanded={showHidden}
                     data-drop={end || undefined}
-                    title="Views you put away. They still open from here and with cd."
                     onClick={() => setShowHidden(!showHidden)}
                     {...(inPopup ? {} : dropProps(name))}
                   >
-                    <span aria-hidden="true">{showHidden ? "▾" : "▸"}</span>
+                    <Icon name={showHidden ? "down" : "right"} size={13} />
                     {wanted ? "Drop here to hide" : "Hidden"}
                     <small>{views.length || ""}</small>
                   </button>
@@ -1882,11 +1908,6 @@ export default function Workspace({ shared }: { shared?: string }) {
                         aria-keyshortcuts={
                           inPopup ? undefined : "Alt+ArrowUp Alt+ArrowDown"
                         }
-                        title={
-                          inPopup
-                            ? undefined
-                            : "Drag to reorder (or Alt+↑/↓) · drag onto a pane to split"
-                        }
                         {...(inPopup ? {} : dragProps(tab))}
                         onKeyDown={(e) => {
                           if (inPopup || !e.altKey || !/^Arrow(Up|Down)$/.test(e.key))
@@ -1919,15 +1940,29 @@ export default function Workspace({ shared }: { shared?: string }) {
                         {tab === "inbox" && w.proposals.length > 0 && (
                           <small>{w.proposals.length}</small>
                         )}
+                        {!inPopup && (
+                          <span className={styles.navPeople}>
+                            {people
+                              .filter((person) => person.view === tab)
+                              .map((person) => (
+                                <Avatar
+                                  key={person.id}
+                                  name={person.name}
+                                  color={person.color}
+                                  size="small"
+                                />
+                              ))}
+                          </span>
+                        )}
                       </button>
                       {!inPopup && (
                         <button
                           className={styles.navHide}
                           aria-label={`${hidden ? "Show" : "Hide"} ${names[tab]}`}
-                          title={hidden ? "Show in the sidebar" : "Hide from the sidebar"}
+                          title={hidden ? "Show" : "Hide"}
                           onClick={() => arrange(toggleHidden(groups, tab))}
                         >
-                          {hidden ? "+" : "−"}
+                          <Icon name={hidden ? "plus" : "minus"} size={13} />
                         </button>
                       )}
                     </div>
@@ -1940,7 +1975,6 @@ export default function Workspace({ shared }: { shared?: string }) {
           <div className={styles.sidebarBottom}>
             <Link
               href="/account"
-              title={username ? "Your account" : "Sign in or make an account"}
             >
               {username ?? "Sign in"}
             </Link>
@@ -1994,916 +2028,44 @@ export default function Workspace({ shared }: { shared?: string }) {
     )
   }
 
-  function ticket(task: Task, close: () => void, pane = false) {
+  function ticket(task: Task, close: () => void) {
+    // The ticket stays beside whatever is opened from it.
+    const beside = (then: () => void) => {
+      setSelected(null)
+      setSplitTask(task.id)
+      then()
+    }
     return (
-      <div data-scope="ticket" className={`${styles.ticketPanel} ${pane ? styles.ticketPane : ""}`}>
-        <div className={styles.ticketHead}>
-          <div>
-            <p className={styles.eyebrow}>TICKET</p>
-            <code title={task.id}>{task.id.slice(0, 8)}</code>
-          </div>
-          <button
-            className={styles.iconButton}
-            aria-label="Close ticket"
-            title="Close"
-            onClick={close}
-          >
-            ×
-          </button>
-        </div>
-        <label className={styles.field}>
-          Title
-          <input
-            data-primary="" value={task.title}
-            onChange={(e) =>
-              change((w) => updateTask(w, task.id, { title: e.target.value }))
-            }
-          />
-        </label>
-        <div className={styles.fieldRow}>
-          <label className={styles.field}>
-            Column
-            <select
-              value={task.column}
-              onChange={(e) =>
-                change((w) =>
-                  updateTask(w, task.id, { column: e.target.value })
-                )
-              }
-            >
-              {w.columns.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-          </label>
-          <label className={styles.field}>
-            Submission
-            <select
-              value={task.submission}
-              onChange={(e) =>
-                change((w) =>
-                  updateTask(w, task.id, {
-                    submission: e.target.value as Task["submission"],
-                  })
-                )
-              }
-            >
-              <option value="none">Not applicable</option>
-              <option value="pending">Not submitted</option>
-              <option value="submitted">Submitted</option>
-            </select>
-          </label>
-        </div>
-        <label className={styles.check}>
-          <input
-            type="checkbox"
-            checked={task.done}
-            onChange={(e) =>
-              change((w) => updateTask(w, task.id, { done: e.target.checked }))
-            }
-          />
-          Completed
-        </label>
-        {task.moment && (
-          <button
-            className={styles.moment}
-            onClick={() => {
-              setSplitTask(task.id)
-              openMoment(task.moment!)
-            }}
-          >
-            {PLAY} Watch it happen at {clock(task.moment.at)}
-          </button>
-        )}
-        {(w.features ?? []).length > 0 && (
-          <>
-            <h2>Feature</h2>
-            <div className={styles.ticketFeatures}>
-              {taskFeatures(w, task.id).map((f) => (
-                <span key={f.id}>
-                  <button
-                    onClick={() => {
-                      setSplitTask(task.id)
-                      show("features", f.id)
-                    }}
-                  >
-                    ◆ {f.name}
-                  </button>
-                  <button
-                    className={styles.iconButton}
-                    aria-label={`Take off ${f.name}`}
-                    title="Take off this feature"
-                    onClick={() =>
-                      change((w) => linkFeatureTask(w, f.id, task.id, false))
-                    }
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-              <select
-                aria-label="Add this ticket to a feature"
-                value=""
-                onChange={(e) =>
-                  e.target.value &&
-                  change((w) => linkFeatureTask(w, e.target.value, task.id))
-                }
-              >
-                <option value="">Part of a feature…</option>
-                {(w.features ?? [])
-                  .filter((f) => !f.taskIds.includes(task.id))
-                  .map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-              </select>
-            </div>
-          </>
-        )}
-        <h2>Labels</h2>
-        {w.labels.length ? (
-          <div className={styles.badges}>
-            {w.labels.map((l) => (
-              <label
-                key={l.id}
-                className={`${styles.label} ${styles.labelToggle}`}
-                style={labelStyle(l)}
-              >
-                <input
-                  type="checkbox"
-                  checked={task.labels.includes(l.id)}
-                  onChange={(e) =>
-                    change((w) =>
-                      updateTask(w, task.id, {
-                        labels: e.target.checked
-                          ? [...task.labels, l.id]
-                          : task.labels.filter((id) => id !== l.id),
-                      })
-                    )
-                  }
-                />
-                {l.name}
-              </label>
-            ))}
-          </div>
-        ) : (
-          <p className={styles.hint}>
-            Create labels in Customize or with label new.
-          </p>
-        )}
-        <h2>
-          Checklist{" "}
-          <small>
-            {(task.checklist ?? []).filter((item) => item.done).length}/
-            {(task.checklist ?? []).length}
-          </small>
-        </h2>
-        <div
-          className={styles.taskProgress}
-          role="img"
-          aria-label={`${Math.round(taskProgress(task) * 100)}% complete`}
-        >
-          <i style={{ width: `${taskProgress(task) * 100}%` }} />
-          <span>{Math.round(taskProgress(task) * 100)}%</span>
-        </div>
-        {(task.checklist ?? []).map((item) => (
-          <div className={styles.checkItem} key={item.id}>
-            <input
-              type="checkbox"
-              checked={item.done}
-              aria-label={`Done: ${item.text}`}
-              onChange={(e) =>
-                change((w) =>
-                  updateChecklistItem(w, task.id, item.id, {
-                    done: e.target.checked,
-                  })
-                )
-              }
-            />
-            <input
-              value={item.text}
-              aria-label="Checklist step"
-              className={item.done ? styles.done : ""}
-              onChange={(e) =>
-                change((w) =>
-                  updateChecklistItem(w, task.id, item.id, {
-                    text: e.target.value,
-                  })
-                )
-              }
-            />
-            <button
-              className={styles.iconButton}
-              aria-label={`Remove step: ${item.text}`}
-              title="Remove step"
-              onClick={() =>
-                change((w) => removeChecklistItem(w, task.id, item.id))
-              }
-            >
-              ×
-            </button>
-          </div>
-        ))}
-        <form
-          className={styles.checkForm}
-          onSubmit={(e) => {
-            e.preventDefault()
-            const text = formText(e, "step")
-            if (text) {
-              change((w) => addChecklistItem(w, task.id, text))
-              e.currentTarget.reset()
-            }
-          }}
-        >
-          <input
-            name="step"
-            aria-label="New checklist step"
-            placeholder="Add a step…"
-          />
-          <button>Add step</button>
-        </form>
-        <p className={styles.hint}>
-          Ticked steps move this ticket&apos;s percentage, which feeds its
-          column&apos;s bar. Completing the ticket counts as 100%.
-        </p>
-        <h2>
-          Files <small>{ticketFiles(w, task.id).length}</small>
-        </h2>
-        {ticketFiles(w, task.id).length > 0 && (
-          <div className={styles.ticketFiles}>
-            {ticketFiles(w, task.id).map((file) => (
-              <button
-                key={file.id}
-                title={`Open ${file.name}`}
-                onClick={() => {
-                  setSplitTask(task.id)
-                  annotate(file.id)
-                }}
-              >
-                <FileThumb file={file} className={styles.ticketFileThumb} />
-                <span>{file.name}</span>
-              </button>
-            ))}
-          </div>
-        )}
-        <div className={styles.actions}>
-          <label className={styles.fileButton}>
-            Attach files…
-            <input
-              type="file"
-              multiple
-              onChange={(e) => {
-                const list = [...(e.target.files ?? [])]
-                if (list.length) void importFiles(list, { taskId: task.id })
-                e.target.value = ""
-              }}
-            />
-          </label>
-          <button
-            onClick={() => {
-              setSelected(null)
-              setSplitTask(task.id)
-              setFilePlace({ type: "task", id: task.id })
-              open("files")
-            }}
-          >
-            Open folder ↗
-          </button>
-        </div>
-        <h2>
-          Linked whiteboard items{" "}
-          <small>{ticketWhiteboardItems(w, task.id).length}</small>
-        </h2>
-        <div className={styles.whiteboardLinks}>
-          {ticketWhiteboardItems(w, task.id).map((item) => (
-            <button
-              key={item.id}
-              onClick={() => {
-                setSelected(null)
-                open("whiteboard")
-                setSplitTask(task.id)
-                setWhiteboardFocus({ id: item.id, request: Date.now() })
-              }}
-            >
-              <span>{item.kind}</span>
-              <strong>{item.title}</strong>
-              <span>Locate ↗</span>
-            </button>
-          ))}
-          {!ticketWhiteboardItems(w, task.id).length && (
-            <p className={styles.hint}>
-              Link a whiteboard item to this ticket to see it here automatically.
-            </p>
-          )}
-        </div>
-        <h2>
-          Comments <small>{task.comments.length}</small>
-        </h2>
-        <p className={styles.hint}>Discussion and feedback on this ticket.</p>
-        {task.comments.map((c, i) => (
-          <p className={styles.comment} key={i}>
-            <span className={styles.commentLabel}>◌ Comment {i + 1}</span>
-            {c}
-          </p>
-        ))}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            const text = formText(e, "comment")
-            if (text) {
-              change((w) =>
-                updateTask(w, task.id, {
-                  comments: [...task.comments, text],
-                })
-              )
-              e.currentTarget.reset()
-            }
-          }}
-        >
-          <textarea
-            name="comment"
-            required
-            aria-label="Comment"
-            placeholder="Add context or a note…"
-          />
-          <button>Add comment</button>
-        </form>
-        <div className={styles.ticketFoot}>
-          <span>Created {new Date(task.created).toLocaleDateString()}</span>
-          <button
-            className={styles.danger}
-            onClick={() => {
-              close()
-              change(
-                (w) => deleteTask(w, task.id),
-                "Task deleted. Restore its checkpoint in History to undo."
-              )
-            }}
-          >
-            Delete task
-          </button>
-        </div>
-      </div>
+      <Ticket
+        key={task.id}
+        w={w}
+        task={task}
+        change={change}
+        me={shared ? (username ?? undefined) : undefined}
+        onClose={close}
+        onOpenFile={(id) => beside(() => annotate(id))}
+        onMoment={(moment) => beside(() => openMoment(moment))}
+        onFeature={(id) => beside(() => show("features", id))}
+        onLocate={(id) =>
+          beside(() => {
+            open("whiteboard")
+            setWhiteboardFocus({ id, request: Date.now() })
+          })
+        }
+        onAttach={(files) => void importFiles(files, { taskId: task.id })}
+        onFolder={() =>
+          beside(() => {
+            setFilePlace({ type: "task", id: task.id })
+            open("files")
+          })
+        }
+      />
     )
   }
 
   function board() {
-    const visible = w.tasks.filter(
-      (t) =>
-        t.title.toLowerCase().includes(query.toLowerCase()) &&
-        (!labelFilter || t.labels.includes(labelFilter)) &&
-        (!needsSubmission || (t.done && t.submission === "pending"))
-    )
-    const cursorTask = visible.find((t) => t.id === boardCursor)
     return (
-      <section
-        className={styles.view}
-        tabIndex={-1}
-        data-keys
-        // The arrow keys walk from ticket to ticket instead of scrolling:
-        // Enter opens one, Space completes it, Shift+←/→ moves it a column.
-        onKeyDown={(e) => {
-          if (
-            e.ctrlKey ||
-            e.metaKey ||
-            e.altKey ||
-            (e.target as HTMLElement).closest(
-              "input,textarea,select,[contenteditable=true],[role=menu]"
-            )
-          )
-            return
-          const step = {
-            ArrowLeft: "left",
-            ArrowRight: "right",
-            ArrowUp: "up",
-            ArrowDown: "down",
-          }[e.key] as "left" | "right" | "up" | "down" | undefined
-          if (step) {
-            e.preventDefault()
-            if (e.shiftKey && cursorTask && (step === "left" || step === "right")) {
-              const to =
-                w.columns[
-                  w.columns.indexOf(cursorTask.column) +
-                    (step === "left" ? -1 : 1)
-                ]
-              if (to) change((w) => updateTask(w, cursorTask.id, { column: to }))
-              return
-            }
-            const next = boardNeighbour(w.columns, visible, cursorTask?.id, step)
-            if (!next) return
-            setBoardCursor(next)
-            document
-              .querySelector(`[data-ticket="${next}"]`)
-              ?.scrollIntoView({ block: "nearest", inline: "nearest" })
-          } else if (e.key === "Enter" && cursorTask) {
-            if ((e.target as HTMLElement).closest("button,a")) return
-            e.preventDefault()
-            setSelected(cursorTask.id)
-          } else if (e.key === " " && cursorTask) {
-            if ((e.target as HTMLElement).closest("button,a")) return
-            e.preventDefault()
-            change((w) =>
-              updateTask(w, cursorTask.id, { done: !cursorTask.done })
-            )
-          }
-        }}
-      >
-        <div className={styles.viewTitle}>
-          <div>
-            <p className={styles.eyebrow}>A PLACE FOR EVERY NEXT STEP</p>
-            <h1>
-              Task board <small>{w.tasks.length}</small>
-            </h1>
-          </div>
-          <button
-            onClick={() => {
-              open("terminal")
-              setCommand('task new ""')
-            }}
-          >
-            Use terminal ↗
-          </button>
-        </div>
-        <div className={styles.toolbar}>
-          <input
-            aria-label="Search tasks"
-            placeholder="Search tasks…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <select
-            aria-label="Filter by label"
-            value={labelFilter}
-            onChange={(e) => setLabelFilter(e.target.value)}
-          >
-            <option value="">All labels</option>
-            {w.labels.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.name}
-              </option>
-            ))}
-          </select>
-          <button
-            aria-pressed={needsSubmission}
-            onClick={() => setNeedsSubmission(!needsSubmission)}
-          >
-            Needs submission ({pending.length})
-          </button>
-        </div>
-        <div className={styles.board}>
-          {w.columns.map((column) => {
-            const fallback = w.columns.find((c) => c !== column)
-            const progress = columnProgress(w, column)
-            const barColor = w.columnColors?.[column]
-            return (
-              <div
-                className={styles.column}
-                key={column}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault()
-                  const id = e.dataTransfer.getData("text/plain")
-                  if (w.tasks.some((t) => t.id === id))
-                    change((w) => updateTask(w, id, { column }))
-                }}
-              >
-                <div className={styles.columnHead}>
-                  <span className={styles.columnDot} />
-                  {renaming === column ? (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault()
-                        if (
-                          change((w) =>
-                            renameColumn(w, column, formText(e, "name"))
-                          )
-                        )
-                          setRenaming(null)
-                      }}
-                    >
-                      <input
-                        name="name"
-                        required
-                        autoFocus
-                        defaultValue={column}
-                        aria-label={`Rename ${column}`}
-                        onFocus={(e) => e.currentTarget.select()}
-                        onBlur={() => setRenaming(null)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Escape") setRenaming(null)
-                        }}
-                      />
-                    </form>
-                  ) : (
-                    <h2 onDoubleClick={() => setRenaming(column)}>{column}</h2>
-                  )}
-                  <small>
-                    {visible.filter((t) => t.column === column).length}
-                  </small>
-                  <Menu
-                    label={`${column} column options`}
-                    className={styles.moreButton}
-                    items={[
-                      {
-                        label: "Rename",
-                        onSelect: () => setRenaming(column),
-                      },
-                      ...(barColor
-                        ? [
-                            {
-                              label: "Reset bar color",
-                              onSelect: () =>
-                                void change((w) =>
-                                  setColumnColor(w, column, undefined)
-                                ),
-                            },
-                          ]
-                        : []),
-                      ...(w.nodes ?? []).map((node) => {
-                        const connected = node.columns.includes(column)
-                        return {
-                          label: `${connected ? "Disconnect from" : "Connect to"} node: ${node.name}`,
-                          onSelect: () =>
-                            void change((w) =>
-                              connectNode(w, node.id, column, !connected)
-                            ),
-                        }
-                      }),
-                      {
-                        label: "Delete column",
-                        danger: true,
-                        disabled: !fallback,
-                        title: fallback
-                          ? `Tasks move to ${fallback}. A restore checkpoint is saved.`
-                          : "Keep at least one column.",
-                        onSelect: () =>
-                          change(
-                            (w) => deleteColumn(w, column),
-                            `Column deleted. Tasks moved to ${fallback}. Undo in History.`
-                          ),
-                      },
-                    ]}
-                  >
-                    ⋯
-                  </Menu>
-                </div>
-                <div
-                  className={styles.columnTasks}
-                  role="region"
-                  aria-label={`Tasks in ${column}`}
-                  tabIndex={0}
-                >
-                  {visible
-                    .filter((t) => t.column === column)
-                    .map((t) => (
-                      <article
-                        key={t.id}
-                        className={styles.ticket}
-                        data-ticket={t.id}
-                        data-cursor={t.id === boardCursor ? "" : undefined}
-                        onPointerDown={() => setBoardCursor(t.id)}
-                        draggable
-                        onDragStart={(e) =>
-                          e.dataTransfer.setData("text/plain", t.id)
-                        }
-                      >
-                        <div className={styles.ticketTop}>
-                          <span>{t.id.slice(0, 8)}</span>
-                          <input
-                            type="checkbox"
-                            checked={t.done}
-                            aria-label={`Complete ${t.title}`}
-                            onChange={(e) =>
-                              change((w) =>
-                                updateTask(w, t.id, { done: e.target.checked })
-                              )
-                            }
-                          />
-                        </div>
-                        <button
-                          className={`${styles.ticketTitle} ${t.done ? styles.done : ""}`}
-                          onClick={() => setSelected(t.id)}
-                        >
-                          {t.title}
-                        </button>
-                        {!!t.checklist?.length && (
-                          <div
-                            className={styles.ticketSteps}
-                            title={`${t.checklist.filter((item) => item.done).length} of ${t.checklist.length} steps · ${Math.round(taskProgress(t) * 100)}%`}
-                          >
-                            <i style={{ width: `${taskProgress(t) * 100}%` }} />
-                          </div>
-                        )}
-                        {(t.labels.length > 0 || t.submission !== "none") && (
-                          <div className={styles.badges}>
-                            {t.labels.map((id) => {
-                              const label = w.labels.find((l) => l.id === id)
-                              return label ? chip(label) : null
-                            })}
-                            {t.submission !== "none" && (
-                              <span className={styles.badge}>
-                                {t.submission === "pending"
-                                  ? "Not submitted"
-                                  : "Submitted"}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                        <div className={styles.ticketFoot}>
-                          <span>
-                            {!!t.checklist?.length &&
-                              `${t.checklist.filter((item) => item.done).length}/${t.checklist.length} steps · `}
-                            {t.comments.length}{" "}
-                            {t.comments.length === 1 ? "comment" : "comments"}
-                          </span>
-                          <button onClick={() => setSelected(t.id)}>
-                            Details ↗
-                          </button>
-                        </div>
-                      </article>
-                    ))}
-                  {!visible.some((t) => t.column === column) && (
-                    <div className={styles.emptyColumn}>
-                      Room for your next step.
-                    </div>
-                  )}
-                </div>
-                {/* Completion of every ticket in the column: one segment a
-                    ticket, each filled as far as that ticket has come. */}
-                <div
-                  className={styles.columnFoot}
-                  style={
-                    {
-                      "--bar": barColor ?? "var(--alpha-accent)",
-                    } as CSSProperties
-                  }
-                >
-                  <div
-                    className={styles.segments}
-                    role="img"
-                    aria-label={`${column}: ${progress.percent}% complete, ${progress.done} of ${progress.total} tickets done`}
-                  >
-                    {progress.tasks.map((t) => (
-                      <i
-                        key={t.id}
-                        title={`${t.title}: ${Math.round(t.progress * 100)}%`}
-                      >
-                        <b style={{ width: `${t.progress * 100}%` }} />
-                      </i>
-                    ))}
-                  </div>
-                  <strong>{progress.percent}%</strong>
-                  <small>
-                    {progress.done}/{progress.total}
-                  </small>
-                  <input
-                    type="color"
-                    aria-label={`Bar color of ${column}`}
-                    title={`Bar color (or: column color "${column}" #hex)`}
-                    value={
-                      barColor ?? (isHexColor(w.accent) ? w.accent : "#777777")
-                    }
-                    onChange={(e) =>
-                      change((w) => setColumnColor(w, column, e.target.value))
-                    }
-                  />
-                </div>
-                {(w.nodes ?? []).some((n) => n.columns.includes(column)) && (
-                  <div className={styles.nodeChips}>
-                    {(w.nodes ?? [])
-                      .filter((n) => n.columns.includes(column))
-                      .map((n) => (
-                        <span key={n.id} title={`Counts toward the node "${n.name}"`}>
-                          → {n.name}
-                        </span>
-                      ))}
-                  </div>
-                )}
-                <form
-                  className={styles.inlineForm}
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    const title = formText(e, "title")
-                    if (title && change((w) => addTask(w, title, column), "Task created.")) {
-                      e.currentTarget.reset()
-                    }
-                  }}
-                >
-                  <input
-                    name="title"
-                    required
-                    data-primary="" aria-label={`New task title in ${column}`}
-                    placeholder="What needs doing?"
-                  />
-                  <button className={styles.primary} aria-label={`Add task to ${column}`}>+ Add task</button>
-                </form>
-              </div>
-            )
-          })}
-          <form
-            className={styles.newColumn}
-            onSubmit={(e) => {
-              e.preventDefault()
-              const form = e.currentTarget
-              if (change((w) => addColumn(w, formText(e, "column"))))
-                form.reset()
-            }}
-          >
-            <input
-              name="column"
-              required
-              aria-label="New column name"
-              placeholder="Column name"
-            />
-            <button>+ Add column</button>
-          </form>
-        </div>
-        <div className={styles.nodes}>
-          <div className={styles.nodesHead}>
-            <h2>
-              Progress nodes <small>{(w.nodes ?? []).length}</small>
-            </h2>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                const form = e.currentTarget
-                if (change((w) => addNode(w, formText(e, "node")))) form.reset()
-              }}
-            >
-              <input
-                name="node"
-                required
-                aria-label="New node name"
-                placeholder="Node name, e.g. Release"
-              />
-              <button>+ Node</button>
-            </form>
-          </div>
-          {(w.nodes ?? []).map((node) => {
-            const combined = nodeProgress(w, node)
-            const connected = nodeColumns(w, node)
-            return (
-              <div
-                className={styles.node}
-                key={node.id}
-                style={
-                  {
-                    "--bar": node.color ?? "var(--alpha-accent)",
-                  } as CSSProperties
-                }
-              >
-                <div className={styles.nodeTop}>
-                  <span className={styles.nodeMark} aria-hidden="true" />
-                  {renamingNode === node.id ? (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault()
-                        if (
-                          change((w) =>
-                            updateNode(w, node.id, { name: formText(e, "name") })
-                          )
-                        )
-                          setRenamingNode(null)
-                      }}
-                    >
-                      <input
-                        name="name"
-                        required
-                        autoFocus
-                        defaultValue={node.name}
-                        aria-label={`Rename ${node.name}`}
-                        onFocus={(e) => e.currentTarget.select()}
-                        onBlur={() => setRenamingNode(null)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Escape") setRenamingNode(null)
-                        }}
-                      />
-                    </form>
-                  ) : (
-                    <h3 onDoubleClick={() => setRenamingNode(node.id)}>
-                      {node.name}
-                    </h3>
-                  )}
-                  <strong>{combined.percent}%</strong>
-                  <small>
-                    {combined.done}/{combined.total} done
-                  </small>
-                  <input
-                    type="color"
-                    aria-label={`Color of ${node.name}`}
-                    title={`Node color (or: node color "${node.name}" #hex)`}
-                    value={
-                      node.color ?? (isHexColor(w.accent) ? w.accent : "#777777")
-                    }
-                    onChange={(e) =>
-                      change((w) =>
-                        updateNode(w, node.id, { color: e.target.value })
-                      )
-                    }
-                  />
-                  <Menu
-                    label={`${node.name} node options`}
-                    className={styles.moreButton}
-                    items={[
-                      {
-                        label: "Rename",
-                        onSelect: () => setRenamingNode(node.id),
-                      },
-                      ...(node.color
-                        ? [
-                            {
-                              label: "Reset color",
-                              onSelect: () =>
-                                void change((w) =>
-                                  updateNode(w, node.id, { color: undefined })
-                                ),
-                            },
-                          ]
-                        : []),
-                      {
-                        label: "Delete node",
-                        danger: true,
-                        onSelect: () =>
-                          void change(
-                            (w) => deleteNode(w, node.id),
-                            "Node deleted. Ctrl+Z brings it back."
-                          ),
-                      },
-                    ]}
-                  >
-                    ⋯
-                  </Menu>
-                </div>
-                {/* Each connected column takes room for its tickets and is
-                    filled as far as that column has come. */}
-                <div
-                  className={styles.nodeBar}
-                  role="img"
-                  aria-label={`${node.name}: ${combined.percent}% of ${connected.join(", ") || "no columns"} complete`}
-                >
-                  {connected.map((column) => {
-                    const part = columnProgress(w, column)
-                    if (!part.total) return null
-                    return (
-                      <i
-                        key={column}
-                        title={`${column}: ${part.percent}% of ${part.total} ticket${part.total === 1 ? "" : "s"}`}
-                        style={
-                          {
-                            flexGrow: part.total,
-                            ...(w.columnColors?.[column]
-                              ? { "--bar": w.columnColors[column] }
-                              : {}),
-                          } as CSSProperties
-                        }
-                      >
-                        <b style={{ width: `${part.percent}%` }} />
-                      </i>
-                    )
-                  })}
-                </div>
-                <div className={styles.nodeColumns}>
-                  <small>Connected to</small>
-                  {w.columns.map((column) => {
-                    const on = node.columns.includes(column)
-                    return (
-                      <button
-                        key={column}
-                        aria-pressed={on}
-                        title={
-                          on
-                            ? `Disconnect ${column}`
-                            : `Connect ${column}`
-                        }
-                        onClick={() =>
-                          change((w) => connectNode(w, node.id, column, !on))
-                        }
-                      >
-                        {on ? "● " : "○ "}
-                        {column}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            )
-          })}
-          {!(w.nodes ?? []).length && (
-            <p className={styles.hint}>
-              A node connects to several columns and shows their completion
-              combined into one percentage. Create one here, or with node new
-              &quot;Release&quot; &quot;Backlog&quot; &quot;Done&quot;.
-            </p>
-          )}
-        </div>
-        <p className={styles.hint}>
-          Drag tickets between columns, or move them in Details. Use ⋯ on a
-          column to rename or delete it. The bar under a column shows every
-          ticket&apos;s completion; pick its color beside it or with column
-          color. Completion is separate from column and submission status.
-        </p>
-      </section>
+      <Board w={w} change={change} people={people} onOpen={setSelected} />
     )
   }
   function whiteboard() {
@@ -2912,12 +2074,12 @@ export default function Workspace({ shared }: { shared?: string }) {
         focusItem={whiteboardFocus}
         groups={w.groups ?? []}
         onConnect={(from, to) =>
-          change((w) => linkItems(w, from, to), "Connected. Select the arrow to change its ends.")
+          change((w) => linkItems(w, from, to), undefined)
         }
         onSelectionAction={(selected, action) =>
           change(
             (w) => applySelection(w, selected, action),
-            `Whiteboard ${action.type} saved. Restore in History if needed.`
+            undefined
           )
         }
         camera={boardCamera}
@@ -2967,7 +2129,7 @@ export default function Workspace({ shared }: { shared?: string }) {
                   }
                 }),
             }),
-            "Object deleted. Undo in History."
+            undefined
           )
         }
         onFileDrop={placeOnWhiteboard}
@@ -2977,7 +2139,7 @@ export default function Workspace({ shared }: { shared?: string }) {
         onLinkTicket={(id) =>
           change(
             (w) => linkObjectToTask(w, id),
-            "Ticket link added. Choose its ticket on the new node."
+            undefined
           )
         }
         onOpenTask={(id) => setSplitTask(id)}
@@ -3008,9 +2170,9 @@ export default function Workspace({ shared }: { shared?: string }) {
           change((w) => {
             const next = addTask(w, text)
             return updateTask(next, next.tasks.at(-1)!.id, {
-              comments: ["Created from Whiteboard notes: " + text],
+              description: undefined,
             })
-          }, "Task created from your selection.")
+          }, "Ticket created.")
         }
       />
     )
@@ -3142,6 +2304,11 @@ export default function Workspace({ shared }: { shared?: string }) {
         onImport={importFiles}
         onAnnotate={annotate}
         notify={setNotice}
+        together={
+          shared && awareness
+            ? { room, awareness, editor: sharing?.role !== "viewer" }
+            : undefined
+        }
       />
     )
   }
@@ -3165,14 +2332,13 @@ export default function Workspace({ shared }: { shared?: string }) {
     )
     return (
       <section className={styles.view}>
-        <p className={styles.eyebrow}>SMALL STEPS. VISIBLE PROGRESS.</p>
-        <h1>Your statistics</h1>
+        <h1>Statistics</h1>
         <div className={styles.metrics}>
           {[
-            [w.tasks.length, "Total tasks"],
+            [w.tasks.length, "Tickets"],
             [completed, "Completed"],
             [`${percent}%`, "Completion"],
-            [pending.length, "Needs submission"],
+            ...(pending.length ? [[pending.length, "Not submitted"]] : []),
           ].map(([value, label]) => (
             <div key={label}>
               <strong>{value}</strong>
@@ -3180,15 +2346,6 @@ export default function Workspace({ shared }: { shared?: string }) {
             </div>
           ))}
         </div>
-        {!w.tasks.length && (
-          <div className={styles.empty}>
-            Nothing to measure yet.
-            <span>
-              Create a task on the board or with task new, and your progress
-              shows up here.
-            </span>
-          </div>
-        )}
         <TrendChart tasks={w.tasks} />
         <div className={styles.panelGrid}>
           <div className={styles.panel}>
@@ -3202,7 +2359,7 @@ export default function Workspace({ shared }: { shared?: string }) {
               )
             )}
           </div>
-          <div className={styles.panel}>
+          {w.labels.length > 0 && <div className={styles.panel}>
             <h2>By label</h2>
             {w.labels.map((l) => (
               <div className={styles.progressRow} key={l.id}>
@@ -3225,12 +2382,7 @@ export default function Workspace({ shared }: { shared?: string }) {
                 </span>
               </div>
             ))}
-            {!w.labels.length && (
-              <p className={styles.hint}>
-                No labels yet. Create them in Customize.
-              </p>
-            )}
-          </div>
+          </div>}
         </div>
       </section>
     )
@@ -3238,14 +2390,7 @@ export default function Workspace({ shared }: { shared?: string }) {
   function inbox() {
     return (
       <section className={styles.view}>
-        <p className={styles.eyebrow}>YOU DECIDE WHAT COMES IN</p>
-        <h1>
-          Incoming changes <small>{w.proposals.length}</small>
-        </h1>
-        <p className={styles.muted}>
-          Review proposed changes before they reach your board. This alpha
-          accepts manual JSON imports; external connectors are planned.
-        </p>
+        <h1>Incoming</h1>
         {w.proposals.map((p) => {
           const old = w.tasks.find((t) => t.id === p.taskId)
           return (
@@ -3257,8 +2402,8 @@ export default function Workspace({ shared }: { shared?: string }) {
               <h2>{p.title}</h2>
               <p className={styles.muted}>
                 {old
-                  ? `Update: “${old.title}” → “${p.title}”${p.done !== undefined ? ` · Completed: ${old.done ? "yes" : "no"} → ${p.done ? "yes" : "no"}` : ""}`
-                  : "Create a new task in the first column"}
+                  ? `Changes “${old.title}”${p.done === undefined || p.done === old.done ? "" : p.done ? " and completes it" : " and reopens it"}`
+                  : "New ticket"}
               </p>
               <div className={styles.actions}>
                 <button
@@ -3268,7 +2413,7 @@ export default function Workspace({ shared }: { shared?: string }) {
                     submitCommand(undefined, `merge "${p.id}"`)
                   }}
                 >
-                  Review merge →
+                  Review
                 </button>
                 <button
                   onClick={() =>
@@ -3288,10 +2433,7 @@ export default function Workspace({ shared }: { shared?: string }) {
           )
         })}
         {!w.proposals.length && (
-          <div className={styles.empty}>
-            All caught up.
-            <span>Imported proposals will appear here for review.</span>
-          </div>
+          <div className={styles.empty}>All caught up</div>
         )}
         <form
           className={styles.panel}
@@ -3306,17 +2448,13 @@ export default function Workspace({ shared }: { shared?: string }) {
                     ...parseProposals(pendingJson, w),
                   ],
                 }),
-                "Proposals imported. Review before merging."
+                "Imported."
               )
             )
               setPendingJson("")
           }}
         >
-          <h2>Import proposals</h2>
-          <p className={styles.hint}>
-            Required: id, title, source. Optional for updates: taskId (full ID),
-            done (boolean).
-          </p>
+          <h2>Import</h2>
           <textarea
             aria-label="Proposal JSON"
             required
@@ -3327,7 +2465,7 @@ export default function Workspace({ shared }: { shared?: string }) {
             }
           />
           <div className={styles.actions}>
-            <button className={styles.primary}>Import for review</button>
+            <button className={styles.primary}>Import</button>
             <button
               type="button"
               onClick={() =>
@@ -3356,15 +2494,7 @@ export default function Workspace({ shared }: { shared?: string }) {
   function history() {
     return (
       <section className={styles.view}>
-        <p className={styles.eyebrow}>MOVE FORWARD. KEEP A WAY BACK.</p>
-        <h1>
-          Workspace history <small>{w.commits.length}</small>
-        </h1>
-        <p className={styles.muted}>
-          Named checkpoints save tasks, columns, labels, whiteboard items,
-          drawings, and notes. Restoring preserves the history and saves the
-          current state first.
-        </p>
+        <h1>History</h1>
         <form
           className={styles.inlineForm}
           onSubmit={(e) => {
@@ -3379,7 +2509,7 @@ export default function Workspace({ shared }: { shared?: string }) {
           <input
             name="message"
             required
-            placeholder="Describe this checkpoint"
+            placeholder="Checkpoint name"
             aria-label="Checkpoint description"
           />
           <button className={styles.primary}>Save checkpoint</button>
@@ -3393,8 +2523,7 @@ export default function Workspace({ shared }: { shared?: string }) {
                   <strong>{c.message}</strong>
                   <span>
                     {new Date(c.date).toLocaleString()} ·{" "}
-                    {c.snapshot.tasks.length} tasks ·{" "}
-                    {(c.snapshot.objects ?? []).length} whiteboard items
+                    {c.snapshot.tasks.length} tickets
                   </span>
                 </div>
                 <button
@@ -3403,16 +2532,10 @@ export default function Workspace({ shared }: { shared?: string }) {
                     submitCommand(undefined, `revert ${c.id}`)
                   }}
                 >
-                  Restore…
+                  Restore
                 </button>
               </div>
             ))}
-          </div>
-        )}
-        {!w.commits.length && (
-          <div className={styles.empty}>
-            Your story starts here.
-            <span>Save a checkpoint before a big change.</span>
           </div>
         )}
       </section>
@@ -3421,15 +2544,33 @@ export default function Workspace({ shared }: { shared?: string }) {
   function settings() {
     return (
       <section className={styles.view}>
-        <p className={styles.eyebrow}>MAKE YOURSELF AT HOME</p>
-        <h1>Customize your space</h1>
+        <h1>Customize</h1>
         <div className={styles.panel}>
           <h2>Keyboard shortcuts</h2>
-          <p>Ctrl+Shift+U moves the keyboard to the next open tab, or the next pane on a split screen. Ctrl+[ and Ctrl+] step back and forward. Ctrl+Shift+X closes the focused tab. F6 cycles panes.</p>
-          <p>Choose a Ctrl+Shift shortcut for each focused tool on this device.</p>
-          {Object.entries(actions).map(([name,label])=>(
-            <label key={name} className={styles.fieldRow}>{label}
-              <select value={bindings[name]??"k"} onChange={e=>{
+          <dl className={styles.keys}>
+            {[
+              ["Next tab or pane", "Ctrl Shift U"],
+              ["Previous and next tab", "Ctrl [ ]"],
+              ["Close tab", "Ctrl Shift X"],
+              ["Cycle panes", "F6"],
+              ["Split", "Ctrl \\"],
+              ["Terminal", "Ctrl Y"],
+              ["Undo", "Ctrl Z"],
+            ].map(([what, how]) => (
+              <div key={what}>
+                <dt>{what}</dt>
+                <dd>
+                  {how.split(" ").map((key) => (
+                    <kbd key={key}>{key}</kbd>
+                  ))}
+                </dd>
+              </div>
+            ))}
+            {Object.entries(actions).map(([name,label])=>(
+            <div key={name}>
+              <dt>{label}</dt>
+              <dd>
+              <select aria-label={label} value={bindings[name]??"k"} onChange={e=>{
                 const next={...bindings,[name]:e.target.value}
                 setBindings(next)
                 try {localStorage.setItem(shortcutStorage,JSON.stringify(next))}catch{/* Session only */}
@@ -3437,15 +2578,13 @@ export default function Workspace({ shared }: { shared?: string }) {
                 <option value="">Off</option>
                 {Array.from("abcdefgijklnopqrstvw").map(k=><option key={k} value={k}>Ctrl+Shift+{k.toUpperCase()}</option>)}
               </select>
-            </label>
+              </dd>
+            </div>
           ))}
+          </dl>
         </div>
         <div className={styles.panel}>
           <h2>Sidebar</h2>
-          <p className={styles.muted}>
-            Drag the views in the sidebar into any order. Untick what you do not
-            use and it moves under Hidden at the bottom. Kept on this device.
-          </p>
           <div className={styles.sidebarChoices}>
             {SIDEBAR.flatMap((group) => group.views).map((v) => (
               <label key={v}>
@@ -3460,16 +2599,12 @@ export default function Workspace({ shared }: { shared?: string }) {
           </div>
           <div className={styles.actions}>
             <button onClick={() => arrange(SIDEBAR)}>
-              Back to the usual order
+              Reset order
             </button>
           </div>
         </div>
         <div className={styles.panel}>
-          <h2>Site theme</h2>
-          <p className={styles.muted}>
-            Choose colors for your workspace and terminal. This device remembers
-            your choice. You can also use theme list and theme &lt;name&gt;.
-          </p>
+          <h2>Theme</h2>
           <div className={styles.schemes}>
             <button
               className={styles.scheme}
@@ -3510,11 +2645,7 @@ export default function Workspace({ shared }: { shared?: string }) {
           </div>
         </div>
         <div className={styles.panel}>
-          <h2>Accent color</h2>
-          <p className={styles.muted}>
-            Original uses the theme&apos;s own accent. The other palettes change
-            only the accent color, on top of whichever site theme is active.
-          </p>
+          <h2>Accent</h2>
           <div className={styles.swatches}>
             {Object.entries(THEMES).map(([name, color]) => (
               <button
@@ -3543,7 +2674,7 @@ export default function Workspace({ shared }: { shared?: string }) {
                   }))
                 }
               />
-              Custom accent
+              Custom
             </label>
           </div>
           <div className={styles.actions}>
@@ -3568,7 +2699,7 @@ export default function Workspace({ shared }: { shared?: string }) {
                   change((w) => ({ ...w, scanlines: e.target.checked }))
                 }
               />
-              Subtle retro scanlines
+              Scanlines
             </label>
             <label className={styles.check}>
               <input
@@ -3578,16 +2709,12 @@ export default function Workspace({ shared }: { shared?: string }) {
                   change((w) => ({ ...w, confetti: e.target.checked }))
                 }
               />
-              Confetti when a ticket or anything reaches 100%
+              Confetti
             </label>
           </div>
         </div>
         <div className={styles.panel}>
-          <h2>Typography</h2>
-          <p className={styles.muted}>
-            Change the font used across the site. It is remembered in this
-            browser.
-          </p>
+          <h2>Font</h2>
           <div className={styles.fontCurrent}>
             <div>
               <strong>{font?.family ?? "JetBrains Mono"}</strong>
@@ -3654,20 +2781,9 @@ export default function Workspace({ shared }: { shared?: string }) {
               {fontMessage}
             </p>
           )}
-          <p className={styles.hint}>
-            Google fonts load from fonts.googleapis.com. Uploads accept .woff2,
-            .woff, .ttf and .otf up to 1.5 MB and stay on this device. Animation
-            respects reduced-motion preferences.
-          </p>
         </div>
         <div className={styles.panel}>
-          <h2>
-            Labels <small>{w.labels.length}</small>
-          </h2>
-          <p className={styles.muted}>
-            Global labels are available workspace-wide; local labels belong to
-            this board. This alpha has one board.
-          </p>
+          <h2>Labels</h2>
           <form
             className={styles.inlineForm}
             onSubmit={(e) => {
@@ -3729,7 +2845,7 @@ export default function Workspace({ shared }: { shared?: string }) {
                   <small>{l.scope}</small>
                   <small>
                     {w.tasks.filter((t) => t.labels.includes(l.id)).length}{" "}
-                    tasks
+                    tickets
                   </small>
                   <button
                     className={styles.iconButton}
@@ -3742,11 +2858,11 @@ export default function Workspace({ shared }: { shared?: string }) {
                             checkpoint(w, `Before deleting label: ${l.name}`),
                             l.id
                           ),
-                        "Label deleted. Undo in History."
+                        undefined
                       )
                     }
                   >
-                    ×
+                    <Icon name="close" size={14} />
                   </button>
                 </li>
               ))}
@@ -3755,20 +2871,11 @@ export default function Workspace({ shared }: { shared?: string }) {
         </div>
         <div className={styles.panel}>
           <h2>Your data</h2>
-          <p className={styles.muted}>
-            {shared
-              ? "Shared with everyone in this workspace, and kept in this browser for when you are offline. Your accent, pen and terminal settings are your own. File contents stay on the device they were imported on."
-              : sync === "synced" || sync === "saving" || sync === "error"
-              ? "Saved in this browser and synced to your account. Sign in on another device to pick up where you left off."
-              : sync === "signed-out"
-                ? "Stored in this browser on this device. Sign in to sync this workspace to your account."
-                : "Stored in this browser on this device. No account or cloud sync is required. Export backups before clearing browser data."}
-          </p>
           <div className={styles.actions}>
-            <button onClick={() => exportBackup()}>Export workspace JSON ↓</button>
+            <button onClick={() => exportBackup()}>Export</button>
             <Link href="/account">{username ? "Your account" : "Sign in"}</Link>
             <label className={styles.fileButton}>
-              Restore from backup…
+              Restore backup
               <input
                 type="file"
                 accept="application/json,.json"
@@ -3783,27 +2890,21 @@ export default function Workspace({ shared }: { shared?: string }) {
           {!shared && aside.length > 0 && (
             <>
               <h3>Kept from this browser</h3>
-              <p className={styles.muted}>
-                Work that was here when a different workspace was opened.
-              </p>
               {aside.map((item) => (
                 <div key={item.id} className={styles.actions}>
                   <span>
                     {new Date(item.date).toLocaleString()} ·{" "}
-                    {item.workspace.tasks.length} tasks
+                    {item.workspace.tasks.length} tickets
                   </span>
                   <button onClick={() => openAside(item)}>Open</button>
                   <button onClick={() => exportBackup(item.workspace)}>
-                    Export ↓
+                    Export
                   </button>
                   <button onClick={() => discardAside(item)}>Delete</button>
                 </div>
               ))}
             </>
           )}
-          <p className={styles.hint}>
-            Alpha {VERSION} · Under active rework and testing.
-          </p>
         </div>
         <details className={styles.panel}>
           <summary>Command reference</summary>
@@ -3859,15 +2960,15 @@ export default function Workspace({ shared }: { shared?: string }) {
           }}
         >
           <h2 id="workspace-terminal-title">
-            &gt;_ {SHELL_TITLES[shell]} · workspace terminal
+            {SHELL_TITLES[shell]}
           </h2>
           <div className={styles.terminalWindowControls}>
-            <button onClick={() => setExplorerOpen(true)}>Files</button>
             <button
-              title="Cycle terminal mode (M outside text fields)"
-              onClick={cycleTerminalMode}
+              aria-label="Files"
+              title="Files"
+              onClick={() => setExplorerOpen(true)}
             >
-              M
+              <Icon name="clip" size={15} />
             </button>
             <select
               aria-label="Terminal mode"
@@ -3876,32 +2977,28 @@ export default function Workspace({ shared }: { shared?: string }) {
                 setTerminalMode(e.target.value as typeof terminalMode)
               }
             >
-              <option value="modal">Active modal</option>
-              <option value="floating">Floating window</option>
-              <option value="split">Split pane</option>
+              <option value="modal">Centered</option>
+              <option value="floating">Floating</option>
+              <option value="split">Docked</option>
             </select>
             <button
               aria-label={sidebarHidden ? "Show sidebar" : "Hide sidebar"}
               onClick={() => setSidebarHidden((hidden) => !hidden)}
             >
-              ☰
+              <Icon name="menu" size={15} />
             </button>
             <button
               className={styles.iconButton}
               aria-label="Close workspace terminal"
               onClick={() => setTerminalOpen(false)}
             >
-              ×
+              <Icon name="close" size={14} />
             </button>
           </div>
         </div>
         <div className={styles.popupBody} data-terminal-window>
           {terminalMode === "modal" && !sidebarHidden && sidebar(true)}
           {terminal(true)}
-        </div>
-        <div className={styles.popupHint}>
-          Tab complete · ↑↓ history · Ctrl+R search · Esc or Ctrl+Y close · M
-          mode (outside the prompt)
         </div>
       </>
     )
@@ -3945,45 +3042,14 @@ export default function Workspace({ shared }: { shared?: string }) {
             aria-expanded={!sidebarHidden}
             onClick={() => setSidebarHidden((hidden) => !hidden)}
           >
-            ☰
+            <Icon name="menu" size={17} />
           </button>
-          <span>
-            Workspace <span className={styles.muted}>/</span>{" "}
-            <b>{names[view]}</b>
-          </span>
-          <div>
-            <span className={styles.alphaBadge}>ALPHA 01</span>
-            <button
-              disabled={!ready}
-              onClick={() => setTerminalOpen(true)}
-              aria-keyshortcuts="Control+y"
-            >
-              &gt;_ Terminal <small>Ctrl+Y</small>
-            </button>
-            <button
-              disabled={!ready}
-              onClick={() => splitWith("row", null)}
-              aria-keyshortcuts="Control+\"
-              title="Split side by side and choose what to open (Ctrl+\ or V)"
-            >
-              ◫ Split <small>Ctrl+\</small>
-            </button>
-            <button
-              disabled={!ready}
-              onClick={() => splitWith("column", null)}
-              aria-label="Split top and bottom"
-              title="Split top and bottom and choose what to open (Ctrl+Shift+\ or H)"
-            >
-              {STACKED}
-            </button>
-          </div>
-        </header>
         <div className={styles.tabbar} role="tablist" aria-label="Open views">
           {tabs.map((v) => (
             <div
               key={v}
+              ref={view === v ? showTab : undefined}
               className={`${styles.tab} ${view === v ? styles.activeTab : ""}`}
-              title="Ctrl+Shift+U next tab, Ctrl+[ previous tab. Drag onto a pane to split."
               {...dragProps(v)}
             >
               <button
@@ -3997,10 +3063,10 @@ export default function Workspace({ shared }: { shared?: string }) {
                 <button
                   className={styles.tabClose}
                   aria-label={`Close ${names[v]} tab`}
-                  title="Close tab (Ctrl+Shift+X)"
+                  title="Close"
                   onClick={() => closeTab(v)}
                 >
-                  ×
+                  <Icon name="close" size={14} />
                 </button>
               )}
             </div>
@@ -4019,10 +3085,42 @@ export default function Workspace({ shared }: { shared?: string }) {
                 onSelect: () => open(v),
               }))}
             >
-              ＋
+              <Icon name="plus" size={15} />
             </Menu>
           )}
         </div>
+          <div className={styles.topActions}>
+            <People people={people} where={whereabouts} onGo={follow} />
+            <button
+              disabled={!ready}
+              onClick={() => setTerminalOpen(true)}
+              aria-keyshortcuts="Control+y"
+              aria-label="Terminal"
+              title="Terminal (Ctrl+Y)"
+            >
+              <RiTerminalLine size={17} aria-hidden="true" />
+            </button>
+            <button
+              disabled={!ready}
+              data-wide=""
+              onClick={() => splitWith("row", null)}
+              aria-keyshortcuts="Control+\"
+              aria-label="Split side by side"
+              title="Split side by side (Ctrl+\)"
+            >
+              <Icon name="columns" size={17} />
+            </button>
+            <button
+              disabled={!ready}
+              data-wide=""
+              onClick={() => splitWith("column", null)}
+              aria-label="Split top and bottom"
+              title="Split top and bottom (Ctrl+Shift+\)"
+            >
+              <Icon name="rows" size={17} />
+            </button>
+          </div>
+        </header>
         {storageError && (
           <div className={styles.warning} role="alert">
             {storageError}{" "}
@@ -4037,7 +3135,7 @@ export default function Workspace({ shared }: { shared?: string }) {
               aria-label="Dismiss notification"
               onClick={() => setNotice("")}
             >
-              ×
+              <Icon name="close" size={14} />
             </button>
           </div>
         )}
@@ -4064,6 +3162,7 @@ export default function Workspace({ shared }: { shared?: string }) {
                 }
                 renderLeaf={(pane) => (
                   <div
+                    data-live={pane.view ? `view:${pane.view}` : undefined}
                     className={`${styles.pane} ${pane.view === "whiteboard" ? styles.whiteboardPane : ""} ${pane.view && FILLING.has(pane.view) ? styles.fillPane : ""}`}
                   >
                     {pane.view ? (
@@ -4144,8 +3243,8 @@ export default function Workspace({ shared }: { shared?: string }) {
               style={{ flexGrow: 1 - sideRatio }}
             >
               {paneTask && (
-                <div className={styles.pane} aria-label="Ticket">
-                  {ticket(paneTask, () => setSplitTask(null), true)}
+                <div className={styles.pane} aria-label="Ticket" data-live-frame>
+                  {ticket(paneTask, () => setSplitTask(null))}
                 </div>
               )}
               {docked && (
@@ -4169,16 +3268,15 @@ export default function Workspace({ shared }: { shared?: string }) {
               ? "Storage needs attention"
               : sharing
                 ? sharing.problem ||
+                  (sending > 0 && sharing.status === "synced"
+                    ? `Uploading ${sending} ${sending === 1 ? "file" : "files"}`
+                    : "") ||
                   (sharing.status === "synced" && sharing.role === "viewer"
-                    ? "Shared · view only"
+                    ? "View only"
                     : sharedText[sharing.status])
                 : ready && !shared
                   ? syncText[sync]
                   : "Loading"}
-          </span>
-          <span>
-            {completed}/{w.tasks.length} complete{" "}
-            <span className={styles.muted}>/</span> {VERSION}
           </span>
         </footer>
       </div>
@@ -4187,6 +3285,7 @@ export default function Workspace({ shared }: { shared?: string }) {
           shared={shared}
           name={sharing?.name ?? ""}
           current={w}
+          online={new Set(people.map((person) => person.user))}
           onRenamed={() => void room.current?.look()}
           onClose={() => setSharingOpen(false)}
           onNotice={setNotice}
@@ -4215,9 +3314,10 @@ export default function Workspace({ shared }: { shared?: string }) {
           {terminalWindow()}
         </div>
       )}
+      {shared && <LiveCursors presence={presence} people={people} />}
       <dialog
         ref={dialog}
-        className={styles.dialog}
+        className={`${styles.dialog} ${styles.ticketDialog}`}
         onCancel={() => setSelected(null)}
         onClick={(e) => {
           if (e.target === e.currentTarget) setSelected(null)

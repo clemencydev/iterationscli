@@ -1,5 +1,6 @@
 "use client"
 
+import Icon from "./Icon"
 import {
   useEffect,
   useRef,
@@ -19,9 +20,6 @@ import styles from "./panes.module.css"
 
 /** What a dragged view carries, so panes can tell it from any other drag. */
 export const VIEW_DRAG = "application/x-iterations-view"
-
-/** ◫ on its side: the glyph for a stacked split is missing from many fonts. */
-export const STACKED = <span className={styles.stacked}>◫</span>
 
 /**
  * A divider between two panes. Drag it, or focus it and use the arrow keys;
@@ -199,7 +197,7 @@ export function PaneTree<V extends string>({
               title="Split side by side (Ctrl+\)"
               onClick={() => onSplit(pane.id, "row")}
             >
-              ◫
+              <Icon name="columns" size={14} />
             </button>
             <button
               type="button"
@@ -207,7 +205,7 @@ export function PaneTree<V extends string>({
               title="Split top and bottom (Ctrl+Shift+\)"
               onClick={() => onSplit(pane.id, "column")}
             >
-              {STACKED}
+              <Icon name="rows" size={14} />
             </button>
             <button
               type="button"
@@ -215,7 +213,7 @@ export function PaneTree<V extends string>({
               title="Close pane"
               onClick={() => onClose(pane.id)}
             >
-              ×
+              <Icon name="close" size={12} />
             </button>
           </div>
         )}
@@ -282,8 +280,8 @@ export function PaneChooser<V extends string>({
         }
       }}
     >
-      <h2>What would you like to open?</h2>
-      {options.length === 0 && <p>Every view is already open.</p>}
+      <h2>Open</h2>
+      {options.length === 0 && <p>Everything is open</p>}
       {options.map((option, i) => (
         <button
           type="button"
@@ -296,10 +294,6 @@ export function PaneChooser<V extends string>({
           {option.hint && <small>{option.hint}</small>}
         </button>
       ))}
-      <p>
-        ↑ ↓ and Enter, or a number · Esc closes this pane · or drag a view
-        here
-      </p>
     </div>
   )
 }

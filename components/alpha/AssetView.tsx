@@ -3,6 +3,7 @@
 // The Assets view: every model, picture and sound in Files as what it is to a
 // game. The gallery sorts them by type; opening one shows the right viewer
 // with where it is used beside it.
+import Icon from "./Icon"
 import dynamic from "next/dynamic"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 import type { Workspace } from "@/lib/alpha"
@@ -242,14 +243,9 @@ function Gallery({ w, change, amend, onOpen, onImport, links }: Props) {
         void take(e.dataTransfer.files)
       }}
     >
-      <p className={styles.eyebrow}>SEE IT BEFORE THE ENGINE DOES</p>
       <h1>
         Assets <small>{all.length}</small>
       </h1>
-      <p className={styles.muted}>
-        Turn models around, play sprite sheets, look for seams in textures and
-        test loops. Everything here is a file in Files.
-      </p>
       <div className={styles.galleryBar}>
         <Choice
           label="Type of asset"
@@ -299,7 +295,7 @@ function Gallery({ w, change, amend, onOpen, onImport, links }: Props) {
       {asking.map((f) => (
         <div key={f.id} className={styles.linked} role="status">
           <span className={styles.grow}>
-            The browser needs your permission to read “{f.name}” again.
+            “{f.name}” needs permission
           </span>
           <button onClick={() => void links.reconnect(f.id)}>Reconnect</button>
         </div>
@@ -331,7 +327,7 @@ function Gallery({ w, change, amend, onOpen, onImport, links }: Props) {
                   aria-label={`${playing === file.id ? "Stop" : "Play"} ${file.name}`}
                   onClick={() => void listen(file)}
                 >
-                  {playing === file.id ? "■" : PLAY}
+                  {playing === file.id ? <Icon name="pause" size={12} /> : PLAY}
                 </button>
               )}
             </div>
@@ -340,11 +336,6 @@ function Gallery({ w, change, amend, onOpen, onImport, links }: Props) {
       ) : (
         <div className={styles.empty}>
           {all.length ? "No asset matches." : "No assets yet."}
-          <span>
-            Import models (GLB, glTF, FBX, OBJ, STL, PLY), images and sounds, or
-            drop them here. Or link your game&apos;s asset folder to see what is
-            in it without copying anything.
-          </span>
         </div>
       )}
       {found.length > shown && (
@@ -408,17 +399,10 @@ function Inspector({
   const unread = (
     <div className={styles.empty}>
       {file.disk?.missing
-        ? "This file is not in your project folder any more."
+        ? "Not in your project folder any more"
         : file.disk
-          ? "This file is in your project folder, which is not connected."
-          : "This file was imported on another device."}
-      <span>
-        {file.disk?.missing
-          ? `It was at ${file.disk.path}. If it comes back there, it shows up here again.`
-          : file.disk
-            ? "The browser asks again after a restart before it lets a page read a folder."
-            : "Its contents are stored in that browser only."}
-      </span>
+          ? "Project folder not connected"
+          : "This file has not arrived yet"}
       {file.disk && place === "ask" && (
         <button
           className={styles.primary}
@@ -438,13 +422,13 @@ function Inspector({
       >
         {features.map((f) => (
           <div key={f.id} className={styles.item}>
-            <button onClick={() => onOpenFeature(f.id)}>◆ {f.name}</button>
+            <button onClick={() => onOpenFeature(f.id)}><Icon name="feature" size={13} /> {f.name}</button>
           </div>
         ))}
         {tasks.map((id) => (
           <div key={id} className={styles.item}>
             <button onClick={() => onOpenTask(id)}>
-              ▤ {w.tasks.find((t) => t.id === id)?.title}
+              <Icon name="kanban" size={13} /> {w.tasks.find((t) => t.id === id)?.title}
             </button>
             {file.taskIds?.includes(id) && (
               <button
@@ -455,7 +439,7 @@ function Inspector({
                   change((current) => tieFile(current, file.id, id, false))
                 }
               >
-                ×
+                <Icon name="close" size={12} />
               </button>
             )}
           </div>
@@ -559,13 +543,10 @@ function Inspector({
                       setPoints(points.filter((p) => p.id !== point.id))
                     }
                   >
-                    ×
+                    <Icon name="close" size={12} />
                   </button>
                 </div>
               ))}
-              {!points.length && (
-                <small>Choose Comment and click the model to pin one.</small>
-              )}
             </Section>
             {panel}
           </aside>
@@ -615,7 +596,7 @@ function Inspector({
     <section className={styles.view}>
       <header className={styles.bar}>
         <button onClick={() => onOpen(null)} title="Back to all assets">
-          ← Assets
+          <Icon name="back" size={14} /> Assets
         </button>
         <div className={styles.name}>
           <strong title={file.name}>{file.name}</strong>
@@ -666,7 +647,7 @@ function Inspector({
             },
           ]}
         >
-          ⋯
+          <Icon name="more" size={16} />
         </Menu>
       </header>
       <div className={styles.body}>{body()}</div>

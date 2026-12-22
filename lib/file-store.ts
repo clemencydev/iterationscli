@@ -2,9 +2,9 @@
 
 // Where the bytes of imported files live: IndexedDB in this browser. The
 // workspace only holds each file's description (lib/files.ts), so files are
-// as large as the device allows and never bloat the synced workspace. They
-// stay on this device until a storage service is connected. A file in a linked
-// folder is not stored at all: its key says where to read it (lib/disk.ts).
+// as large as the device allows and never bloat the synced workspace. In a
+// shared workspace what is not here yet is fetched (hooks/use-shared-files.ts)
+// and then kept here like any other. A file in a linked folder is not stored at all: its key says where to read it (lib/disk.ts).
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { diskVersion, onDiskChange, readDisk } from "./disk"
 import { isDiskKey } from "./linked-folder"
@@ -45,6 +45,49 @@ function run<T>(
 
 const urls = new Map<string, Promise<string | null>>()
 
+// ---- Contents that are somewhere else ----------------------------------------
+
+type Fetcher = (key: string) => Promise<Blob | undefined>
+let fetcher: Fetcher | null = null
+const fetching = new Map<string, Promise<Blob | undefined>>()
+let version = 0
+const listeners = new Set<() => void>()
+const onFilesChange = (listener: () => void) => {
+  listeners.add(listener)
+  return () => void listeners.delete(listener)
+}
+/** Tells whatever shows a file that contents arrived or changed. */
+function filesChanged() {
+  version++
+  for (const listener of listeners) listener()
+}
+/** Counts up whenever contents arrive or change. */
+export const useFilesVersion = () =>
+  useSyncExternalStore(onFilesChange, () => version, () => 0)
+
+/** Where to get contents this device does not have. Null: nowhere. */
+export function fetchFilesFrom(next: Fetcher | null) {
+  fetcher = next
+  filesChanged()
+}
+export function filesArrived(keys: Iterable<string>) {
+  // What was asked for too early may be asked for again.
+  for (const key of keys) {
+    const url = urls.get(key)
+    void url?.then((found) => {
+      if (found === null && urls.get(key) === url) urls.delete(key)
+    })
+  }
+  void Promise.resolve().then(filesChanged)
+}
+/** Replaces contents that are being edited, wherever they are shown. */
+export async function replaceBlob(key: string, blob: Blob) {
+  const old = urls.get(key)
+  await putBlob(blob, key)
+  void old?.then((url) => url && URL.revokeObjectURL(url))
+  filesChanged()
+}
+
 /** Stores a file's bytes and returns the key they are kept under. */
 export async function putBlob(blob: Blob, key: string = crypto.randomUUID()) {
   try {
@@ -60,12 +103,30 @@ export async function putBlob(blob: Blob, key: string = crypto.randomUUID()) {
   return key
 }
 
-export const getBlob = (key: string): Promise<Blob | undefined> =>
+/** Contents on this device; undefined when they are not. */
+export const getLocalBlob = (key: string): Promise<Blob | undefined> =>
   isDiskKey(key)
     ? readDisk(key)
     : run<Blob | undefined>("readonly", (store) => store.get(key)).catch(
         () => undefined
       )
+export async function getBlob(key: string): Promise<Blob | undefined> {
+  const here = await getLocalBlob(key)
+  if (here || !fetcher || isDiskKey(key)) return here
+  let coming = fetching.get(key)
+  if (!coming) {
+    coming = fetcher(key)
+      .then(async (blob) => {
+        // Kept, so it is only ever fetched once.
+        if (blob) await putBlob(blob, key).catch(() => {})
+        return blob
+      })
+      .catch(() => undefined)
+      .finally(() => fetching.delete(key))
+    fetching.set(key, coming)
+  }
+  return coming
+}
 
 /** A stored text file's contents; undefined when its bytes are not on this device. */
 export const getText = (key: string) =>
@@ -98,8 +159,9 @@ export function blobUrl(key: string) {
   if (!url) {
     url = getBlob(key).then((blob) => {
       if (blob) return URL.createObjectURL(blob)
-      // A linked folder may be connected later, so ask again next time.
-      if (isDiskKey(key)) urls.delete(key)
+      // A linked folder may be connected later, and a shared file may still be
+      // on its way, so ask again next time.
+      if (isDiskKey(key) || fetcher) urls.delete(key)
       return null
     })
     urls.set(key, url)
@@ -113,7 +175,8 @@ export function blobUrl(key: string) {
  */
 export function useBlobUrl(key: string | undefined) {
   const [state, setState] = useState<{ key?: string; url?: string | null }>({})
-  const version = useSyncExternalStore(onDiskChange, diskVersion, () => 0)
+  const onDisk = useSyncExternalStore(onDiskChange, diskVersion, () => 0)
+  const arrived = useFilesVersion()
   useEffect(() => {
     if (!key) return
     let current = true
@@ -123,7 +186,7 @@ export function useBlobUrl(key: string | undefined) {
     return () => {
       current = false
     }
-  }, [key, version])
+  }, [key, onDisk, arrived])
   return state.key === key ? state.url : undefined
 }
 

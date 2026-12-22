@@ -1,0 +1,58 @@
+/* Choosing a picture for a document. */
+.dialog {
+  width: min(660px, calc(100vw - 32px));
+  padding: 18px;
+  border-radius: 14px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 12px;
+}
+.dialog .grid > button {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.grid > button > span:last-child {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dialog .thumb {
+  width: 100%;
+  height: 104px;
+  overflow: hidden;
+  border-radius: 9px;
+  outline: 1px solid var(--line);
+}
+.dialog button:hover .thumb {
+  outline: 2px solid var(--alpha-accent);
+}
+.upload {
+  position: relative;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  height: 104px;
+  border: 1.5px dashed var(--line);
+  border-radius: 9px;
+  color: var(--dim);
+  font-size: 13px;
+}
+.upload:is(:hover, :focus-within) {
+  border-color: var(--alpha-accent);
+  color: var(--foreground);
+}
+.upload input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}

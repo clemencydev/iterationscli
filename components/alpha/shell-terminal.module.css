@@ -17,7 +17,8 @@
   --t-command: #f9f1a5;
   --t-string: #61d6d6;
   --t-argument: var(--t-fg);
-  --t-font: "Cascadia Mono", "Cascadia Code", Consolas, var(--font-mono), monospace;
+  --t-font:
+    "Cascadia Mono", "Cascadia Code", Consolas, var(--font-mono), monospace;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -41,7 +42,9 @@
   --t-path: #729fcf;
   --t-command: #ffffff;
   --t-string: #e9b96e;
-  --t-font: "Ubuntu Mono", "DejaVu Sans Mono", "Liberation Mono", var(--font-mono), monospace;
+  --t-font:
+    "Ubuntu Mono", "DejaVu Sans Mono", "Liberation Mono", var(--font-mono),
+    monospace;
   font-size: 15px;
 }
 .terminal[data-shell="zsh"] {
@@ -90,7 +93,10 @@
   padding: 0 12px;
   background: var(--t-bar);
   color: var(--t-bar-fg);
-  font: 12px/1 var(--font-sans), system-ui, sans-serif;
+  font:
+    12px/1 var(--font-sans),
+    system-ui,
+    sans-serif;
   cursor: default;
   user-select: none;
 }
@@ -110,7 +116,7 @@
 }
 .status {
   margin-left: auto;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.5px;
   opacity: 0.6;
 }
@@ -348,7 +354,10 @@
   border-radius: 4px;
   background: transparent;
   color: inherit;
-  font: 18px/1 var(--font-sans), system-ui, sans-serif;
+  font:
+    18px/1 var(--font-sans),
+    system-ui,
+    sans-serif;
   cursor: pointer;
   opacity: 0.75;
 }

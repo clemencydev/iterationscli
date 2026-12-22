@@ -4,6 +4,7 @@
 // is a node; a line from one to another means the first has to exist before
 // the second. Dragging, linking and arranging happen on the map, and the
 // tickets and assets a feature needs are in the panel beside it.
+import Icon from "./Icon"
 import { useEffect, useRef, useState, type CSSProperties } from "react"
 import { addTask, type Workspace } from "@/lib/alpha"
 import { assetFiles, assetType } from "@/lib/assets"
@@ -332,7 +333,7 @@ export default function FeatureMap(props: Props) {
         </button>
         <button
           disabled={features.length < 2}
-          title="What comes first on the left, what needs it to the right"
+          title="Line up by order"
           onClick={() => {
             if (change(arrangeFeatures)) setCamera(null)
           }}
@@ -342,19 +343,19 @@ export default function FeatureMap(props: Props) {
         <button
           disabled={!features.length}
           onClick={copy}
-          title="For a design document or a chat"
+          title="Copy as text"
         >
           Copy as text
         </button>
         <span className={styles.grow} />
         <button aria-label="Zoom out" onClick={() => zoomTo(view.zoom / 1.2)}>
-          −
+          <Icon name="minus" size={14} />
         </button>
         <button title="Actual size" onClick={() => zoomTo(1)}>
           {Math.round(view.zoom * 100)}%
         </button>
         <button aria-label="Zoom in" onClick={() => zoomTo(view.zoom * 1.2)}>
-          +
+          <Icon name="plus" size={14} />
         </button>
         <button onClick={() => setCamera(null)}>Fit</button>
       </div>
@@ -565,12 +566,12 @@ function Node({
         </span>
         {tasks.length > 0 && (
           <span title="Tickets done">
-            ▤ {tasks.filter((t) => t.done).length}/{tasks.length}
+            <Icon name="kanban" size={12} /> {tasks.filter((t) => t.done).length}/{tasks.length}
           </span>
         )}
         {feature.assets.length > 0 && (
           <span title="Assets in place">
-            ◈ {filled}/{feature.assets.length}
+            <Icon name="cube" size={12} /> {filled}/{feature.assets.length}
           </span>
         )}
       </div>
@@ -579,9 +580,9 @@ function Node({
         data-port=""
         tabIndex={-1}
         aria-hidden="true"
-        title="Drag to the feature that needs this one, or to an empty spot for a new one"
+        title="Drag to connect"
       >
-        →
+        <Icon name="forward" size={14} />
       </button>
     </div>
   )
@@ -657,19 +658,9 @@ function Overview({
       )}
       {ideas.length > 0 && (
         <Section title="Ideas" count={ideas.length}>
-          <p>
-            These have no tickets or files yet, so there is nothing to measure.
-          </p>
           {list(ideas)}
         </Section>
       )}
-      <Section title="How it works">
-        <p>
-          Drag from the arrow on a feature to the one that needs it.
-          Double-click an empty spot for a new feature. Click a line to remove
-          it.
-        </p>
-      </Section>
     </>
   )
 }
@@ -758,12 +749,12 @@ function Details({
             title="Back to the whole project"
             onClick={() => onSelect(null)}
           >
-            ×
+            <Icon name="close" size={12} />
           </button>
         </div>
         <textarea
           aria-label="What it is"
-          placeholder="What is it, and who is it for? One or two sentences."
+          placeholder="Description"
           value={feature.summary ?? ""}
           onChange={(e) => update({ summary: e.target.value })}
         />
@@ -799,7 +790,7 @@ function Details({
         {tasks.map((t) => (
           <div key={t.id} className={styles.item}>
             <button onClick={() => onOpenTask(t.id)} title={t.title}>
-              {t.done ? "✓" : "○"} {t.title}
+              <Icon name={t.done ? "done" : "circle"} size={14} /> {t.title}
             </button>
             <button
               className={styles.remove}
@@ -811,7 +802,7 @@ function Details({
                 )
               }
             >
-              ×
+              <Icon name="close" size={12} />
             </button>
           </div>
         ))}
@@ -851,7 +842,7 @@ function Details({
               )
             }
           >
-            <option value="">Or one from the board…</option>
+            <option value="">Existing ticket…</option>
             {w.tasks
               .filter((t) => !feature.taskIds.includes(t.id))
               .map((t) => (
@@ -881,7 +872,7 @@ function Details({
               data-filled={file ? "" : undefined}
             >
               <div className={styles.item}>
-                <b aria-hidden="true">{file ? "✓" : "○"}</b>
+                <Icon name={file ? "done" : "circle"} size={14} />
                 <span title={n.name}>{n.name}</span>
                 <small>{n.kind}</small>
                 {file && (
@@ -891,7 +882,7 @@ function Details({
                     title={`Open ${file.name}`}
                     onClick={() => onOpenFile(file.id)}
                   >
-                    →
+                    <Icon name="forward" size={14} />
                   </button>
                 )}
                 <button
@@ -904,7 +895,7 @@ function Details({
                     )
                   }
                 >
-                  ×
+                  <Icon name="close" size={12} />
                 </button>
               </div>
               <select
@@ -974,7 +965,7 @@ function Details({
               title="No longer needed"
               onClick={() => unlink(feature, f)}
             >
-              ×
+              <Icon name="close" size={12} />
             </button>
           </div>
         ))}
@@ -989,7 +980,7 @@ function Details({
               )
             }
           >
-            <option value="">Something that comes first…</option>
+            <option value="">Add a feature…</option>
             {all
               .filter(
                 (f) => f.id !== feature.id && !feature.after.includes(f.id)
@@ -1024,10 +1015,6 @@ function Empty({ onCreate }: { onCreate: () => void }) {
     <div className={styles.mapEmpty} onPointerDown={(e) => e.stopPropagation()}>
       <div className={styles.empty}>
         <h1>Nothing on the map yet</h1>
-        <span>
-          Double-click anywhere to put down the first part of your project, then
-          drag from its arrow to add what comes next.
-        </span>
         <button type="button" className={styles.primary} onClick={onCreate}>
           + Add the first one
         </button>

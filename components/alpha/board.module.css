@@ -1,0 +1,335 @@
+/* The ticket board. */
+.view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  height: 100%;
+  min-height: 0;
+  padding: 16px 20px 0;
+}
+.view:focus {
+  outline: none;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 240px;
+  margin-right: auto;
+  padding: 0 11px;
+  border-radius: 9px;
+  background: var(--hover);
+  color: var(--dim);
+}
+.view .search input {
+  flex: 1;
+  width: 0;
+  padding: 7px 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 13px;
+}
+.search:focus-within {
+  box-shadow: 0 0 0 1px var(--alpha-accent);
+}
+.view .toolbar :is(select, button) {
+  padding: 6px 10px;
+  border-color: transparent;
+  border-radius: 9px;
+  background: var(--hover);
+  font-size: 12px;
+}
+.view .more {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--dim);
+}
+.view .toolbar .more {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: none;
+}
+.view .more:is(:hover, [aria-expanded="true"]) {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
+/* ---- Columns ---- */
+.board {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  margin: 0 -20px;
+  padding: 0 20px 16px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.column {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 280px;
+  max-height: 100%;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+.column[data-drop] {
+  box-shadow: inset 0 0 0 1.5px var(--bar);
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 0 4px 6px;
+}
+.head > span {
+  display: grid;
+  color: var(--bar);
+}
+.view .head h2 {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.view .head small {
+  font-size: 12px;
+}
+.head > button {
+  margin-left: auto;
+}
+.view .name {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  padding: 3px 7px;
+  font-size: 13px;
+}
+.segments {
+  display: flex;
+  gap: 2px;
+  margin: 0 6px 8px;
+}
+.segments i {
+  flex: 1;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+.segments b {
+  display: block;
+  height: 100%;
+  background: var(--bar);
+  transition: width 0.3s;
+}
+.tickets {
+  display: grid;
+  gap: 7px;
+  min-height: 0;
+  margin: 0 -2px;
+  padding: 2px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--dim) 50%, transparent) transparent;
+}
+.tickets:focus-visible {
+  outline: 1px solid var(--alpha-accent);
+  border-radius: 9px;
+}
+
+/* ---- A ticket ---- */
+.card {
+  display: grid;
+  grid-template-columns: 17px minmax(0, 1fr);
+  gap: 8px 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--card);
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.card:hover {
+  border-color: var(--ring);
+}
+.card[data-cursor] {
+  outline: 1.5px solid var(--alpha-accent);
+}
+.view .complete {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  padding: 0;
+  border: 1.5px solid color-mix(in srgb, var(--dim) 65%, transparent);
+  border-radius: 50%;
+  background: none;
+  color: transparent;
+}
+.view .complete:hover {
+  border-color: var(--alpha-accent);
+  background: none;
+  color: var(--alpha-accent);
+}
+.view .complete[aria-checked="true"] {
+  border-color: var(--alpha-accent);
+  background: var(--alpha-accent);
+  color: var(--background);
+}
+.view .title {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  line-height: 1.55;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.card[data-done] .title {
+  color: var(--dim);
+}
+.labels,
+.counts {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.labels span {
+  padding: 1px 8px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--label) 18%, transparent);
+  color: color-mix(in srgb, var(--label) 65%, var(--foreground));
+  font-size: 12px;
+  line-height: 1.6;
+}
+.counts {
+  gap: 12px;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1;
+}
+.counts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.counts > .here {
+  gap: 0;
+  margin-left: auto;
+}
+
+/* ---- Adding ---- */
+.new,
+.newColumn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 5px;
+  padding: 0 10px 0 13px;
+  border-radius: 9px;
+  color: var(--dim);
+}
+.new:focus-within,
+.newColumn:focus-within,
+.new:hover,
+.newColumn:hover {
+  background: var(--hover);
+}
+.view :is(.new, .newColumn) input {
+  flex: 1;
+  width: 0;
+  padding: 8px 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 13px;
+}
+.newColumn {
+  flex: 0 0 180px;
+  margin-top: 4px;
+}
+
+/* ---- Nodes: several columns as one bar ---- */
+.nodes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.node {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 8px;
+  width: 240px;
+  padding: 7px 8px 9px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+.node h3 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.node strong {
+  color: var(--bar);
+  font-size: 13px;
+}
+.node .segments {
+  grid-column: 1 / -1;
+  margin: 0 6px 0 0;
+}
+form.node {
+  grid-template-columns: 1fr;
+}
+.view .color {
+  position: absolute;
+  top: 40px;
+  right: 40px;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 760px) {
+  .view {
+    padding: 12px 12px 0;
+  }
+  .board {
+    margin: 0 -12px;
+    padding: 0 12px 12px;
+  }
+  .column {
+    flex-basis: min(84vw, 300px);
+  }
+}

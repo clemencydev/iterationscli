@@ -17,15 +17,13 @@
   padding: 30px 28px 40px;
   overflow: auto;
 }
-.eyebrow {
-  color: var(--dim);
-  font-size: 10px;
-  letter-spacing: 1.5px;
-  margin-bottom: 6px !important;
+.galleryHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
-.muted {
-  color: var(--dim);
-  max-width: 76ch;
+.gallery h1 {
+  margin: 0;
 }
 .gallery h2 {
   margin: 26px 0 10px;
@@ -36,29 +34,30 @@
   gap: 10px;
 }
 .gallery .card {
-  display: grid;
-  gap: 6px;
-  align-content: start;
-  padding: 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: 10px;
   text-align: left;
   background: var(--card);
 }
+.card svg {
+  flex: none;
+  color: var(--dim);
+}
 .card strong {
   font-weight: 500;
-}
-.card span {
-  color: var(--dim);
-  font-size: 11px;
-  line-height: 1.5;
 }
 .upload {
   position: relative;
   display: inline-flex;
   align-items: center;
+  gap: 8px;
   padding: 7px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--secondary);
+  border-radius: 9px;
+  background: var(--hover);
+  font-size: 12px;
   cursor: pointer;
 }
 .upload:focus-within {
@@ -74,11 +73,7 @@
 .hint {
   margin-top: 8px !important;
   color: var(--dim);
-  font-size: 10px;
-  line-height: 1.6;
-}
-.hint code {
-  font-size: 10px;
+  font-size: 12px;
 }
 
 /* ---- A document ---- */
@@ -96,7 +91,7 @@
   min-width: 120px;
   max-width: 280px;
 }
-.name :is(strong, small) {
+.name strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -108,7 +103,7 @@
   flex: 1;
   min-width: 80px;
   color: var(--dim);
-  font-size: 11px;
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -136,13 +131,46 @@
     animation: none;
   }
 }
-.check {
-  display: inline-flex;
+.latex .icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+}
+.latex .icon:hover {
+  background: var(--hover);
+}
+.tools {
+  display: flex;
+  gap: 4px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.source > .tools {
+  flex: none;
+}
+.latex .tools > button {
+  display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+  padding: 4px 10px;
+  border-color: transparent;
+  background: none;
   color: var(--dim);
-  font-size: 11px;
-  cursor: pointer;
+  font-size: 12px;
+}
+.latex .tools > button:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+.latex .rename {
+  flex: 1;
+  width: 0;
+  padding: 3px 7px;
+  font-size: 12px;
 }
 .latex .primary,
 .placeholder .primary {
@@ -165,7 +193,7 @@
   padding: 8px 12px;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--destructive) 10%, transparent);
-  font-size: 11px;
+  font-size: 12px;
 }
 .body {
   display: flex;
@@ -192,16 +220,18 @@
   border-bottom: 0;
 }
 .latex .tabs button {
+  display: grid;
+  place-items: center;
   flex: 1;
-  padding: 6px 4px;
+  padding: 9px 4px;
+  color: var(--dim);
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
-  font-size: 11px;
+  font-size: 12px;
 }
 .rail:not([data-open]) .tabs button {
-  padding: 10px 6px;
-  writing-mode: vertical-rl;
+  padding: 11px;
   border-bottom: 0;
 }
 .latex .tabs button[aria-selected="true"] {
@@ -239,11 +269,12 @@
 }
 .latex .fileName {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
   flex: 1;
   min-width: 0;
-  padding: 4px 6px;
+  padding: 6px 7px;
+  font-size: 12px;
   border: 0;
   background: transparent;
   text-align: left;
@@ -253,11 +284,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.fileName svg {
+  flex: none;
+  color: var(--dim);
+}
 .fileName small {
   flex-shrink: 0;
-  font-size: 10px;
 }
 .latex .remove {
+  display: grid;
+  place-items: center;
   width: 22px;
   height: 22px;
   padding: 0;
@@ -267,7 +303,7 @@
   color: var(--dim);
 }
 .latex .remove:hover {
-  color: var(--destructive);
+  color: var(--foreground);
 }
 .latex .outline button {
   width: 100%;
@@ -284,39 +320,22 @@
   box-shadow: inset 2px 0 0 var(--alpha-accent);
 }
 .packages li {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 2px 8px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
-}
-.packages div {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 0 3px 4px;
 }
 .packages code {
   font-size: 12px;
 }
-.packages p {
-  grid-column: 1;
-  color: var(--dim);
-  font-size: 11px;
-  line-height: 1.5;
-}
 .latex .packages button {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  align-self: start;
-  padding: 2px 8px;
-  font-size: 11px;
+  padding: 2px 9px;
+  font-size: 12px;
 }
 .caption {
   margin: 10px 0 4px !important;
   color: var(--dim);
-  font-size: 10px;
-  letter-spacing: 1.2px;
+  font-size: 12px;
 }
 .latex .font {
   display: grid;
@@ -328,11 +347,6 @@
 }
 .font strong {
   font-weight: 500;
-}
-.font span {
-  color: var(--dim);
-  font-size: 10px;
-  line-height: 1.5;
 }
 .split {
   display: flex;
@@ -354,7 +368,7 @@
   min-width: 0;
   min-height: 0;
 }
-.source > :first-child {
+.source > :nth-child(1 of :not(.tools)) {
   flex: 1;
   min-height: 0;
 }
@@ -374,7 +388,7 @@
 .placeholder span {
   max-width: 46ch;
   color: var(--dim);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.6;
 }
 .problems {
@@ -394,12 +408,12 @@
 }
 .problemsHead strong {
   flex: 1;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
 }
 .latex .problemsHead button:not(.remove) {
   padding: 1px 8px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .problems ul {
   list-style: none;
@@ -420,7 +434,7 @@
   text-align: left;
 }
 .problems b {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -435,7 +449,7 @@
 .problems em {
   display: block;
   color: var(--dim);
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
 }
 .problems li.hint {
@@ -446,7 +460,7 @@
   padding: 10px 12px;
   overflow: auto;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -455,16 +469,16 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 3px 10px;
+  padding: 4px 12px;
   border-top: 1px solid var(--line);
   color: var(--dim);
-  font-size: 10px;
+  font-size: 12px;
 }
 .latex .foot button {
   padding: 1px 8px;
   border-color: transparent;
   background: transparent;
-  font-size: 10px;
+  font-size: 12px;
 }
 .latex .foot button[data-errors] {
   color: var(--destructive);

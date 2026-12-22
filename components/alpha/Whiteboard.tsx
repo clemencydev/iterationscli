@@ -27,7 +27,7 @@ import {
   PEN_WIDTHS,
 } from "@/lib/alpha"
 import BoardObject from "./BoardObject"
-import BoardIcon, { type BoardIconName } from "./BoardIcon"
+import Icon, { type IconName } from "./Icon"
 import styles from "./whiteboard.module.css"
 import {
   emptySelection,
@@ -56,14 +56,14 @@ const CREATE: [WhiteboardObject["kind"], string, string][] = [
   ["sticky", "Sticky", "Add a sticky note"],
   ["text", "Text", "Add free text"],
   ["document", "Document", "Add a document"],
-  ["kanban", "Kanban", "Add the task board"],
-  ["arrow", "Arrow", "Add an arrow. Drop its ends on items to connect them"],
+  ["kanban", "Tickets", "Add the ticket board"],
+  ["arrow", "Arrow", "Add an arrow"],
   [
     "link",
     "Ticket",
-    "Add a ticket link. Clicking it opens the ticket beside the whiteboard",
+    "Add a ticket",
   ],
-  ["file", "File", "Add a file from the explorer"],
+  ["file", "File", "Add a file"],
 ]
 
 export default function Whiteboard({
@@ -367,7 +367,7 @@ export default function Whiteboard({
   const target = objects.find((o) => o.id === connectTarget)
   const toolButton = (
     name: "select" | "pen" | "hand" | "eraser",
-    icon: BoardIconName,
+    icon: IconName,
     label: string,
     title: string
   ) => (
@@ -376,7 +376,7 @@ export default function Whiteboard({
       onClick={() => setTool(name)}
       title={title}
     >
-      <BoardIcon name={icon} /> <span>{label}</span>
+      <Icon name={icon} /> <span>{label}</span>
     </button>
   )
 
@@ -463,6 +463,7 @@ export default function Whiteboard({
           onFileDrop(id,{x,y})
         }}
         ref={surfaceRef}
+        data-live-surface
         tabIndex={0}
         data-keys
         className={styles.surface}
@@ -644,7 +645,7 @@ export default function Whiteboard({
             strokeLinejoin="round"
           />
         </g></svg>
-        <div className={styles.world} style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }}>
+        <div className={styles.world} data-live-world={camera.zoom} style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }}>
           {preview.objects.filter(item => item.kind !== "arrow").map(renderObject)}
         </div>
         <svg className={styles.overlay}>
@@ -749,20 +750,19 @@ export default function Whiteboard({
           onClick={onUndo}
           title="Undo the last stroke"
         >
-          <BoardIcon name="undo" /> <span>Undo</span>
+          <Icon name="undo" /> <span>Undo</span>
         </button>
         <button
           aria-expanded={notesOpen}
           onClick={() => setNotesOpen(!notesOpen)}
           title="Whiteboard notes"
         >
-          <BoardIcon name="document" /> <span>Notes</span>
+          <Icon name="document" /> <span>Notes</span>
         </button>
         <div className={styles.toolDivider} />
-        <span className={styles.toolCaption}>ADD</span>
         <button type="button" onClick={() => videoInput.current?.click()}
           disabled={importingVideo} aria-label="Import video" title="Import a video to play on the whiteboard">
-          <BoardIcon name="video" /><span>{importingVideo ? "Importing…" : "Video"}</span>
+          <Icon name="video" /><span>{importingVideo ? "Importing…" : "Video"}</span>
         </button>
         <input hidden type="file" ref={videoInput} accept="video/*" aria-label="Video to import"
           onChange={async (e) => {
@@ -794,7 +794,7 @@ export default function Whiteboard({
               if(!e.detail || e.currentTarget.contains(document.elementFromPoint(e.clientX,e.clientY)))onObjectAdd(kind)
             }}
           >
-            <BoardIcon name={kind} />
+            <Icon name={kind} />
             <span>{label}</span>
           </button>
         ))}
@@ -810,23 +810,20 @@ export default function Whiteboard({
               onClick={() => setChosen(emptySelection())}
               aria-label="Clear selection"
             >
-              ×
+              <Icon name="close" size={12} />
             </button>
           </div>
-          <p>
-            ← ↑ ↓ → move the selection · drag the outline to move the items.
-          </p>
           {/* ---- Connecting: from the keyboard (L, arrows, Enter) or here ---- */}
           {linkSource && (
             <div className={styles.linking} role="status">
               Connecting from <code>{linkSource.id.slice(0, 8)}</code>.{" "}
               {linkTarget
-                ? "Press Enter to connect to this item."
-                : "Select the item to connect to (arrow keys), then Enter."}
+                ? "Enter to connect"
+                : "Choose the other item"}
               <div>
                 {linkTarget && (
                   <button onClick={() => connect(linkSource.id, linkTarget.id)}>
-                    Connect ↵
+                    Connect
                   </button>
                 )}
                 <button onClick={() => setLinkFrom(null)}>Cancel (Esc)</button>
@@ -836,14 +833,14 @@ export default function Whiteboard({
           {!linkSource && single && single.kind !== "arrow" && (
             <button
               onClick={() => setLinkFrom(single.id)}
-              title="Then select another item and press Enter"
+              title="Connect (L)"
             >
-              Connect from here (L)
+              Connect
             </button>
           )}
           {!linkSource && pair.length === 2 && (
             <button onClick={() => connect(pair[0].id, pair[1].id)}>
-              Connect {pair[0].id.slice(0, 4)} → {pair[1].id.slice(0, 4)}
+              Connect these two
             </button>
           )}
           {/* ---- An arrow's ends: directed, undirected, both ways, markers ---- */}
@@ -852,15 +849,16 @@ export default function Whiteboard({
               <div>
                 {(
                   [
-                    ["directed", "A → B"],
-                    ["undirected", "A — B"],
-                    ["both", "A ↔ B"],
-                    ["reverse", "A ← B"],
+                    ["directed", "forward", "One way"],
+                    ["undirected", "line", "No arrows"],
+                    ["both", "bothWays", "Both ways"],
+                    ["reverse", "back", "Reversed"],
                   ] as const
-                ).map(([style, label]) => (
+                ).map(([style, icon, label]) => (
                   <button
                     key={style}
-                    title={style}
+                    title={label}
+                    aria-label={label}
                     aria-pressed={
                       lineEnds(single).start === LINK_STYLES[style].start &&
                       lineEnds(single).end === LINK_STYLES[style].end
@@ -869,7 +867,7 @@ export default function Whiteboard({
                       onObjectChange(single.id, { ends: LINK_STYLES[style] })
                     }
                   >
-                    {label}
+                    <Icon name={icon} size={16} />
                   </button>
                 ))}
               </div>
@@ -938,7 +936,7 @@ export default function Whiteboard({
             Delete selected
           </button>
           <label>
-            Task
+            Ticket
             <select
               value=""
               onChange={(e) =>
@@ -950,9 +948,9 @@ export default function Whiteboard({
               }
             >
               <option value="" disabled>
-                Link to a task…
+                Link to a ticket…
               </option>
-              <option value="__clear">No task</option>
+              <option value="__clear">No ticket</option>
               {tasks.map((t) => (
                 <option value={t.id} key={t.id}>
                   {t.title}
@@ -1021,14 +1019,14 @@ export default function Whiteboard({
                 </strong>
                 {item.taskId && (
                   <p>
-                    Task:{" "}
+                    Ticket:{" "}
                     <button
                       disabled={!tasks.some((t) => t.id === item.taskId)}
                       onClick={() => onOpenTask(item.taskId!)}
                     >
                       {tasks.find((t) => t.id === item.taskId)?.title ??
-                        "Deleted task"}{" "}
-                      ↗
+                        "Deleted ticket"}{" "}
+                      <Icon name="open" size={12} />
                     </button>
                   </p>
                 )}
@@ -1038,7 +1036,6 @@ export default function Whiteboard({
                     <h4>Comments · {item.comments.length}</h4>
                     {item.comments.map((text, i) => (
                       <blockquote key={i}>
-                        <small>◌ Comment {i + 1}</small>
                         <p>{text}</p>
                       </blockquote>
                     ))}
@@ -1089,7 +1086,7 @@ export default function Whiteboard({
               saved ? onPaletteRemove(color) : onPaletteAdd(color)
             }
           >
-            {saved ? "− Remove" : "+ Save"}
+            {saved ? "Remove" : "Save"}
           </button>
           <div className={styles.penDivider} />
           <div
@@ -1128,7 +1125,7 @@ export default function Whiteboard({
               aria-label="Close notes"
               onClick={() => setNotesOpen(false)}
             >
-              <BoardIcon name="close" size={14} />
+              <Icon name="close" size={14} />
             </button>
           </div>
           <textarea
@@ -1138,7 +1135,7 @@ export default function Whiteboard({
               onNotes(e.target.value)
               setSelection("")
             }}
-            placeholder="Capture an idea. Select text to turn it into a task."
+            placeholder="Notes"
             onSelect={(e) => {
               const el = e.currentTarget
               setSelection(
@@ -1147,7 +1144,7 @@ export default function Whiteboard({
             }}
           />
           <button disabled={!selection} onClick={() => onTask(selection)}>
-            Selection → task
+            Make ticket
           </button>
         </aside>
       )}
@@ -1161,7 +1158,7 @@ export default function Whiteboard({
           disabled={camera.zoom <= 0.1}
           onClick={() => zoomTo(camera.zoom / 1.25)}
         >
-          −
+          <Icon name="minus" size={14} />
         </button>
         <button title="Reset zoom to 100%" onClick={() => zoomTo(1)}>
           {Math.round(camera.zoom * 100)}%
@@ -1171,21 +1168,9 @@ export default function Whiteboard({
           disabled={camera.zoom >= 4}
           onClick={() => zoomTo(camera.zoom * 1.25)}
         >
-          +
+          <Icon name="plus" size={14} />
         </button>
         <button onClick={fit}>Fit</button>
-      </div>
-      <div className={styles.hint}>
-        {connectTarget
-          ? "Release to connect"
-          : tool === "pen"
-            ? "Drag to draw"
-            : tool === "select"
-              ? "Arrow keys or drag to select · L then Enter connects · Delete removes"
-              : tool === "eraser"
-                ? "Drag to erase pen strokes"
-                : "Drag to pan"}{" "}
-        · Ctrl+Z undo · Ctrl+Shift+Z redo · Ctrl+Y terminal
       </div>
     </section>
   )

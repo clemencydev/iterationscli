@@ -1,4 +1,5 @@
 'use client';
+import Icon from "@/components/alpha/Icon"
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "../ui/button";
 import { UseTerminal } from "@/hooks/use-terminal";
@@ -130,7 +131,8 @@ function FractalControls() {
         aria-label={paused ? "Resume fractal animation" : "Pause fractal animation"}
         className="border border-white/20 bg-black/60 px-3 py-2 text-white/70 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
       >
-        {paused ? "▶ Resume" : "Ⅱ Pause"} zoom
+        <Icon name={paused ? "play" : "pause"} size={12} />{" "}
+            {paused ? "Resume" : "Pause"} zoom
       </button>
     </div>
   );

@@ -89,7 +89,7 @@ export const Commands: Record<CommandName, Command> = {
 const VIEW_NAMES = ["terminal", "board", "whiteboard", "features", "scene", "assets", "tables", "files", "annotate", "latex", "stats", "inbox", "history", "settings"];
 const THEME_NAMES = ["list", "default", ...SCHEMES.map((scheme) => scheme.id), "phosphor", "amber", "violet"];
 const text = (name: string): CommandArguement => ({ name, descriprion: `"${name}"` });
-const task: CommandArguement = { name: "task-id", descriprion: "<task-id>", source: "task" };
+const task: CommandArguement = { name: "ticket-id", descriprion: "<ticket-id>", source: "task" };
 const column: CommandArguement = { name: "column", descriprion: '"Column"', source: "column" };
 const label: CommandArguement = { name: "label", descriprion: '"Label"', source: "label" };
 const file: CommandArguement = { name: "file-id", descriprion: "<file-id>", source: "file" };
@@ -181,18 +181,19 @@ export const WorkspaceCommands: Record<string, Command> = {
     ]),
     local("delete", "Delete a table", [table]),
   ]),
-  task: group("task", "Create and manage tasks", [
-    local("new", "Create a task", [text("title")]),
-    local("list", "List every task"),
+  ticket: group("ticket", "Create and manage tickets", [
+    local("new", "Create a ticket", [text("title")]),
+    local("list", "List every ticket"),
     local("show", "Print a ticket", [task]),
     local("open", "Open a ticket beside this view", [task]),
-    local("rename", "Rename a task", [task, text("new title")]),
-    local("comment", "Add a comment to a task", [task, text("text")]),
-    local("done", "Mark a task complete", [task]),
-    local("reopen", "Reopen a completed task", [task]),
-    local("move", "Move a task to a column", [task, column]),
-    local("submit", "Mark a task submitted", [task]),
-    local("delete", "Delete a task", [task]),
+    local("rename", "Rename a ticket", [task, text("new title")]),
+    local("describe", "Write a ticket's description", [task, text("text")]),
+    local("comment", "Add a comment to a ticket", [task, text("text")]),
+    local("done", "Mark a ticket complete", [task]),
+    local("reopen", "Reopen a completed ticket", [task]),
+    local("move", "Move a ticket to a column", [task, column]),
+    local("submit", "Mark a ticket submitted", [task]),
+    local("delete", "Delete a ticket", [task]),
   ]),
   column: group("column", "Manage board columns", [
     local("list", "List columns"),
@@ -200,6 +201,10 @@ export const WorkspaceCommands: Record<string, Command> = {
     local("rename", "Rename a column", [column, text("new name")]),
     local("delete", "Delete a column", [column]),
     local("color", "Color of the column's completion bar", [column, hex()]),
+    local("done", "Whether moving a ticket there completes it", [
+      column,
+      { name: "setting", descriprion: "on|off", values: ["on", "off"] },
+    ]),
   ]),
   check: group("check", "Checklist inside a ticket", [
     local("list", "Print a ticket's checklist", [task]),
@@ -227,7 +232,7 @@ export const WorkspaceCommands: Record<string, Command> = {
     local("rename", "Rename a folder", [folder, text("new name")]),
     local("ticket", "Make a folder a ticket's folder", [
       folder,
-      { name: "task-id", descriprion: "<task-id>|none", source: "task" },
+      { name: "ticket-id", descriprion: "<ticket-id>|none", source: "task" },
     ]),
     local("delete", "Delete a folder (its contents move up)", [folder]),
   ]),
@@ -272,7 +277,7 @@ export const WorkspaceCommands: Record<string, Command> = {
       { name: "scope", descriprion: "global|local", values: ["global", "local"] },
       { name: "color", descriprion: "[#hex]" },
     ]),
-    local("add", "Attach a label to a task", [task, label]),
+    local("add", "Attach a label to a ticket", [task, label]),
     local("color", "Change a label's color", [label, { name: "color", descriprion: "#hex" }]),
   ]),
   wb: group("wb", "Whiteboard", [
@@ -280,7 +285,7 @@ export const WorkspaceCommands: Record<string, Command> = {
       local("sticky", "Sticky note", [text("text")]),
       local("text", "Free text", [text("text")]),
       local("document", "Rich-text document", [text("text")]),
-      local("kanban", "Task board"),
+      local("kanban", "Board"),
       local("arrow", "Arrow", [text("label")]),
       local("link", "Ticket link node", [task]),
       local("file", "A file from the explorer", [file]),
@@ -314,9 +319,9 @@ export const WorkspaceCommands: Record<string, Command> = {
     },
     { name: "end", descriprion: "<end>", values: ["none", "arrow", "dot", "diamond"] },
   ]),
-  board: local("board", "Print the board: columns and their tasks"),
+  board: local("board", "Print the board: columns and their tickets"),
   ls: local("ls", "Print the board (same as board)"),
-  find: local("find", "Search task titles", [text("text")]),
+  find: local("find", "Search ticket titles", [text("text")]),
   stats: local("stats", "Progress at a glance"),
   log: local("log", "List restore points"),
   inbox: local("inbox", "List incoming proposals"),

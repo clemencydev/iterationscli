@@ -1,7 +1,26 @@
 "use client"
 
 import { useEffect, useRef, useState, type ReactNode } from "react"
+import Icon, { type IconName } from "./Icon"
 import styles from "./workspace.module.css"
+
+/**
+ * Puts a list that belongs to a button above everything else, dialogs
+ * included, and moves it up when there is no room for it below.
+ */
+export function openList(list: HTMLElement) {
+  list.showPopover?.()
+  const box = list.getBoundingClientRect()
+  const over = box.bottom - window.innerHeight + 8
+  if (over > 0) list.style.top = `${Math.max(8, box.top - over)}px`
+  if (box.right > window.innerWidth) {
+    list.style.left = "auto"
+    list.style.right = "8px"
+  } else if (box.left < 0) {
+    list.style.left = "8px"
+    list.style.right = "auto"
+  }
+}
 
 export type MenuItem = {
   label: ReactNode
@@ -9,6 +28,11 @@ export type MenuItem = {
   disabled?: boolean
   danger?: boolean
   title?: string
+  icon?: IconName
+  /** Shows a check mark, or room for one. */
+  checked?: boolean
+  /** A line above it. */
+  apart?: boolean
 }
 
 /**
@@ -22,6 +46,7 @@ export default function Menu({
   items,
   className,
   align = "end",
+  disabled,
 }: {
   /** Accessible name of the trigger. */
   label: string
@@ -30,6 +55,7 @@ export default function Menu({
   items: MenuItem[]
   className?: string
   align?: "start" | "end"
+  disabled?: boolean
 }) {
   const [position, setPosition] = useState<{ x: number; y: number } | null>(
     null
@@ -40,6 +66,7 @@ export default function Menu({
 
   useEffect(() => {
     if (!open) return
+    if (list.current) openList(list.current)
     list.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus()
     const close = (event: Event) => {
       if (
@@ -69,6 +96,7 @@ export default function Menu({
         className={className}
         aria-label={label}
         title={label}
+        disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={(e) => {
@@ -86,6 +114,7 @@ export default function Menu({
         <div
           ref={list}
           role="menu"
+          popover="manual"
           aria-label={label}
           className={styles.menu}
           style={{
@@ -126,12 +155,17 @@ export default function Menu({
               disabled={item.disabled}
               title={item.title}
               className={item.danger ? styles.menuDanger : undefined}
+              data-apart={item.apart || undefined}
               onClick={() => {
                 setPosition(null)
                 item.onSelect()
               }}
             >
+              {item.icon && <Icon name={item.icon} size={15} />}
               {item.label}
+              {item.checked && (
+                <Icon name="check" size={14} className={styles.menuCheck} />
+              )}
             </button>
           ))}
         </div>

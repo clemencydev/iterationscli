@@ -63,7 +63,7 @@ test("startup text names the shell and counts the work", () => {
   assert.match(banner("bash", info), /^Welcome to iterations 1\.2\.3/)
   assert.match(banner("zsh", info), /^Last login: /)
   for (const flavor of ["powershell", "bash", "zsh"])
-    assert.match(banner(flavor, info), /1 task, 0 done, 2 incoming/)
+    assert.match(banner(flavor, info), /1 ticket, 0 done, 2 incoming/)
   // The landing page greets the same way, and says who is signed in.
   assert.match(entryBanner("powershell", "1.2.3", null), /^Iterations PowerShell 1\.2\.3\nNot signed in\./)
   assert.match(entryBanner("bash", "1.2.3", "ada"), /^Welcome to iterations 1\.2\.3[^]*Signed in as ada\./)
@@ -187,9 +187,9 @@ test("find, stats, log, inbox and the lists report without changing anything", (
   let w = seeded()
   assert.match(execute(w, "find LOGIN").output, /Fix login redirect/)
   assert.doesNotMatch(execute(w, "find login").output, /launch/)
-  assert.match(execute(w, "find nothing-here").output, /^No task matches/)
+  assert.match(execute(w, "find nothing-here").output, /^No ticket matches/)
   assert.throws(() => execute(w, "find"), /find "text"/)
-  assert.match(execute(w, "stats").output, /^2 tasks · 0 done \(0%\)/)
+  assert.match(execute(w, "stats").output, /^2 tickets · 0 done \(0%\)/)
   assert.match(execute(w, "log").output, /No restore points yet/)
   w = execute(w, 'checkpoint "before cleanup"').workspace
   assert.match(execute(w, "log").output, /^[\da-f]{8}  \d{4}-\d\d-\d\d \d\d:\d\d  before cleanup$/m)

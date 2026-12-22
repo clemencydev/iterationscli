@@ -3,6 +3,7 @@
 // The scene builder: block out a level with simple shapes, your own models and
 // pictures, and named markers, next to a figure the size of the player. The
 // result goes to the engine as a .glb. Loaded on demand with three.js.
+import Icon from "./Icon"
 import {
   useEffect,
   useEffectEvent,
@@ -114,12 +115,6 @@ export default function SceneView(props: Props) {
       <section className={styles.view}>
         <div className={styles.empty}>
           <h1>Block out a level</h1>
-          <span>
-            Put boxes, ramps, your own models and named markers next to a figure
-            the size of your player, and see whether the jump is too far before
-            anyone makes art for it. Exports as a .glb for Unity, Unreal, Godot
-            or Blender.
-          </span>
           <button className={styles.primary} onClick={create}>
             New scene
           </button>
@@ -643,7 +638,7 @@ function Builder({
           ))}
         </select>
         <button onClick={onCreate} aria-label="New scene" title="New scene">
-          +
+          <Icon name="plus" size={14} />
         </button>
         <Choice
           label="What dragging does"
@@ -715,7 +710,7 @@ function Builder({
             },
           ]}
         >
-          {busy ? "Exporting…" : "Export ▾"}
+          {busy ? "Exporting…" : "Export"}
         </Menu>
       </div>
       <div className={styles.body}>
@@ -844,10 +839,6 @@ function Builder({
                   change((current) => updateScene(current, scene.id, { name }))
                 }
               />
-              <p>
-                One square is a metre. Drag to look around, right-drag to move,
-                scroll to zoom, and click something to change it.
-              </p>
             </Section>
           )}
           <Section title="Player size">

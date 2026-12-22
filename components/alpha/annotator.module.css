@@ -18,16 +18,6 @@
   outline: 2px dashed var(--alpha-accent);
   outline-offset: -8px;
 }
-.eyebrow {
-  color: var(--dim);
-  font-size: 10px;
-  letter-spacing: 1.5px;
-  margin-bottom: 6px !important;
-}
-.muted {
-  color: var(--dim);
-  max-width: 70ch;
-}
 .chooserBar {
   display: flex;
   flex-wrap: wrap;
@@ -92,7 +82,7 @@
 .empty span {
   display: block;
   color: var(--dim);
-  font-size: 11px;
+  font-size: 12px;
   margin-top: 8px;
 }
 
@@ -127,7 +117,7 @@
 }
 .unsaved {
   color: var(--alpha-accent);
-  font-size: 11px;
+  font-size: 12px;
 }
 .annotator .save {
   background: var(--alpha-accent);
@@ -214,7 +204,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--dim);
   cursor: pointer;
 }
@@ -232,7 +222,7 @@
   padding: 1px 6px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  font-size: 11px;
+  font-size: 12px;
 }
 .annotator .chip button {
   padding: 0 2px;
@@ -270,7 +260,7 @@
   border-radius: 50%;
   background: #f59e0b;
   color: #000000;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 .annotator .remove {
@@ -389,7 +379,7 @@
 }
 .placeholder span {
   color: var(--dim);
-  font-size: 11px;
+  font-size: 12px;
   max-width: 52ch;
 }
 .document {
@@ -432,7 +422,9 @@
   cursor: row-resize;
   touch-action: none;
   user-select: none;
-  transition: background-color 0.12s, border-color 0.12s;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s;
 }
 .previewHandle::before {
   content: "";
@@ -441,7 +433,10 @@
   border-radius: 999px;
   background: var(--dim);
   opacity: 0.55;
-  transition: background-color 0.12s, opacity 0.12s, width 0.12s;
+  transition:
+    background-color 0.12s,
+    opacity 0.12s,
+    width 0.12s;
 }
 .previewHandle:hover,
 .previewHandle[data-dragging],
@@ -491,7 +486,7 @@
 }
 .audio p {
   color: var(--dim);
-  font-size: 11px;
+  font-size: 12px;
 }
 .waveform {
   --played: var(--alpha-accent);
@@ -532,7 +527,7 @@
   padding: 0 5px;
   overflow: hidden;
   font-style: normal;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--foreground);
   background: color-mix(in srgb, var(--alpha-accent) 38%, transparent);
@@ -585,7 +580,7 @@
 .summary {
   padding: 0 12px;
   color: var(--dim);
-  font-size: 11px;
+  font-size: 12px;
 }
 .lists {
   display: grid;
@@ -611,7 +606,7 @@
 .annotator .kind {
   min-width: 52px;
   padding: 3px 6px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .kind[data-kind="cut"] {
   color: var(--destructive);
@@ -652,14 +647,21 @@
   touch-action: none;
   user-select: none;
 }
-.clip[data-clip-index] { cursor: pointer; }
-.clip[data-clip-index][data-selected] { cursor: grab; }
+.clip[data-clip-index] {
+  cursor: pointer;
+}
+.clip[data-clip-index][data-selected] {
+  cursor: grab;
+}
 .clip[data-clip-index][data-dragging] {
-  opacity: .55;
+  opacity: 0.55;
   cursor: grabbing;
 }
-.textBar { cursor: grab; }
-.clip[data-selected], .clipCard[data-selected] {
+.textBar {
+  cursor: grab;
+}
+.clip[data-selected],
+.clipCard[data-selected] {
   outline: 2px solid var(--foreground);
   outline-offset: -2px;
 }
@@ -667,12 +669,19 @@
   border-color: var(--alpha-accent);
   background: color-mix(in srgb, var(--alpha-accent) 14%, var(--surface));
 }
-.clip[data-drop], .clipCard[data-drop] { outline: 2px solid var(--alpha-accent); outline-offset: -2px; }
+.clip[data-drop],
+.clipCard[data-drop] {
+  outline: 2px solid var(--alpha-accent);
+  outline-offset: -2px;
+}
 .clipCard[data-dragging] {
-  opacity: .55;
+  opacity: 0.55;
   cursor: grabbing;
 }
-.annotator .sequence button { padding: 3px 6px; font-size: 11px; }
+.annotator .sequence button {
+  padding: 3px 6px;
+  font-size: 12px;
+}
 .clipCard button:first-child {
   cursor: grab;
   overflow: hidden;
@@ -681,7 +690,7 @@
 }
 .annotator .clipSlot {
   padding: 3px 8px;
-  font-size: 11px;
+  font-size: 12px;
   border: 1px dashed var(--alpha-accent);
   background: color-mix(in srgb, var(--alpha-accent) 12%, transparent);
   color: var(--alpha-accent);
@@ -708,7 +717,9 @@
   padding: 0;
   background: #000;
 }
-.whiteboardPlayer .caption { pointer-events: none; }
+.whiteboardPlayer .caption {
+  pointer-events: none;
+}
 .whiteboardTransport {
   display: flex;
   align-items: center;
@@ -721,5 +732,11 @@
   min-width: 0;
   accent-color: var(--alpha-accent);
 }
-.whiteboardTransport small { white-space: nowrap; }
-.whiteboardStatus { align-self: center; margin: auto; padding: 8px; }
+.whiteboardTransport small {
+  white-space: nowrap;
+}
+.whiteboardStatus {
+  align-self: center;
+  margin: auto;
+  padding: 8px;
+}

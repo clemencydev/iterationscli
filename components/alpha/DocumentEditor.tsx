@@ -1,6 +1,7 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import Icon from "./Icon"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import DocumentDescription from "@/components/shapes/DocumentDescription"
 import styles from "./whiteboard.module.css"
 
@@ -57,7 +58,7 @@ const BLOCKS = [
   ["blockquote", "Quote"],
 ] as const
 const SIZES = [10, 13, 16, 18, 24, 32, 48]
-type Tool = { command: string; symbol: string; label: string; toggles?: boolean }
+type Tool = { command: string; symbol: ReactNode; label: string; toggles?: boolean }
 const GROUPS: Tool[][] = [
   [
     { command: "bold", symbol: "B", label: "Bold (Ctrl+B)", toggles: true },
@@ -66,18 +67,18 @@ const GROUPS: Tool[][] = [
     { command: "strikeThrough", symbol: "S", label: "Strikethrough", toggles: true },
   ],
   [
-    { command: "insertUnorderedList", symbol: "•", label: "Bulleted list", toggles: true },
+    { command: "insertUnorderedList", symbol: <Icon name="bullets" size={15} />, label: "Bulleted list", toggles: true },
     { command: "insertOrderedList", symbol: "1.", label: "Numbered list", toggles: true },
   ],
   [
-    { command: "justifyLeft", symbol: "⇤", label: "Align left", toggles: true },
-    { command: "justifyCenter", symbol: "↔", label: "Align center", toggles: true },
-    { command: "justifyRight", symbol: "⇥", label: "Align right", toggles: true },
+    { command: "justifyLeft", symbol: <Icon name="alignLeft" size={15} />, label: "Align left", toggles: true },
+    { command: "justifyCenter", symbol: <Icon name="alignCenter" size={15} />, label: "Align center", toggles: true },
+    { command: "justifyRight", symbol: <Icon name="alignRight" size={15} />, label: "Align right", toggles: true },
   ],
   [
-    { command: "undo", symbol: "↶", label: "Undo (Ctrl+Z)" },
-    { command: "redo", symbol: "↷", label: "Redo (Ctrl+Shift+Z)" },
-    { command: "removeFormat", symbol: "T×", label: "Clear formatting" },
+    { command: "undo", symbol: <Icon name="undo" size={15} />, label: "Undo (Ctrl+Z)" },
+    { command: "redo", symbol: <Icon name="redo" size={15} />, label: "Redo (Ctrl+Shift+Z)" },
+    { command: "removeFormat", symbol: <Icon name="eraser" size={15} />, label: "Clear formatting" },
   ],
 ]
 const TOGGLES = GROUPS.flat().filter((t) => t.toggles)

@@ -1,5 +1,6 @@
 import { after, NextResponse, type NextRequest } from "next/server"
 import { body, reply } from "@/lib/api"
+import { removeAllFiles } from "@/lib/shared-files"
 import {
   announce,
   asUser,
@@ -79,9 +80,12 @@ export const PATCH = (req: NextRequest, context: Context) =>
 /** Deletes the workspace for everyone in it. */
 export const DELETE = (req: NextRequest, context: Context) =>
   asUser(req, async (user) => {
-    await call("ws_delete", {
-      p_workspace: await workspaceId(context),
-      p_user: user,
-    })
+    const id = await workspaceId(context)
+    await call("ws_delete", { p_workspace: id, p_user: user })
+    after(() =>
+      removeAllFiles(id).catch((error) =>
+        console.error("Could not delete a workspace's files:", error)
+      )
+    )
     return NextResponse.json({})
   })

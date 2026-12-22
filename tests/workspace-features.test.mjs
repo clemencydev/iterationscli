@@ -130,7 +130,7 @@ test("linking an item to a ticket adds a connected link node that follows the it
   const moved = w.objects.map((o) => (o.id === sticky.id ? { ...o, x: o.x - 500 } : o))
   assert.equal(resolveArrow(arrow, moved).x, moved[0].x + moved[0].width)
   assert.throws(() => linkObjectToTask(w, "missing"), /not found/)
-  assert.throws(() => linkObjectToTask(w, sticky.id, "missing"), /Task not found/)
+  assert.throws(() => linkObjectToTask(w, sticky.id, "missing"), /Ticket not found/)
 })
 
 test("Google font input accepts names and Google links only", () => {

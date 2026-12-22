@@ -1,5 +1,6 @@
 "use client"
 
+import Icon from "./Icon"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import styles from "./workspace.module.css"
 
@@ -48,8 +49,8 @@ export default function FloatingFiles({ children, onClose }: {
           })
         }}
         onLostPointerCapture={() => { drag.current = null }}>
-        <h2>File explorer</h2>
-        <button aria-label="Close file explorer" onClick={onClose}>×</button>
+        <h2>Files</h2>
+        <button aria-label="Close file explorer" onClick={onClose}><Icon name="close" size={14} /></button>
       </header>
       <div className={styles.popupBody}>{children}</div>
     </div>

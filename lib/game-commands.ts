@@ -85,7 +85,7 @@ export function featureText(w: Workspace, feature: Feature) {
     `  Files      ${feature.assets.length || "none"}`,
     ...feature.assets.map((need) => {
       const file = needFile(w, need)
-      return `    [${file ? "x" : " "}] ${need.kind}: ${need.name}${file ? `  ← ${file.name}` : ""}`
+      return `    [${file ? "x" : " "}] ${need.kind}: ${need.name}${file ? `  <- ${file.name}` : ""}`
     }),
   ].join("\n")
 }

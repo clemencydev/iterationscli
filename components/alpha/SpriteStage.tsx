@@ -2,6 +2,7 @@
 
 // The sprite sheet viewer: cut a picture into frames, name runs of them as
 // clips, and watch a clip play at its own speed with every pixel sharp.
+import Icon from "./Icon"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import {
   clipFrameAt,
@@ -230,7 +231,7 @@ export default function SpriteStage({
             onClick={() => setPlaying(!playing)}
             aria-label={playing ? "Pause" : "Play"}
           >
-            {playing ? "❚❚" : "▶"}
+            <Icon name={playing ? "pause" : "play"} size={13} />
           </button>
           <button
             aria-label="Previous frame"
@@ -240,7 +241,7 @@ export default function SpriteStage({
               setStill(order.at(order.indexOf(frame) - 1) ?? from)
             }}
           >
-            ‹
+            <Icon name="left" size={14} />
           </button>
           <button
             aria-label="Next frame"
@@ -250,7 +251,7 @@ export default function SpriteStage({
               setStill(order[(order.indexOf(frame) + 1) % order.length])
             }}
           >
-            ›
+            <Icon name="right" size={14} />
           </button>
           <select
             aria-label="Clip shown"
@@ -311,8 +312,7 @@ export default function SpriteStage({
             />
           ) : (
             <p className={styles.message}>
-              No whole frame fits. Make the frame size smaller than the picture
-              ({width}×{height}).
+              The frame is larger than the picture
             </p>
           )}
           <span className={styles.float}>
@@ -405,7 +405,7 @@ export default function SpriteStage({
                   }}
                   aria-label={`Play ${c.name}`}
                 >
-                  ▶
+                  <Icon name="play" size={12} />
                 </button>
                 <button
                   className={styles.remove}
@@ -415,7 +415,7 @@ export default function SpriteStage({
                     save({ clips: clips.filter((x) => x.id !== c.id) })
                   }
                 >
-                  ×
+                  <Icon name="close" size={12} />
                 </button>
               </div>
               <div className={styles.clipFields}>
@@ -461,10 +461,6 @@ export default function SpriteStage({
               ? `+ Clip from frames ${picked.from}–${picked.to}`
               : "+ Clip"}
           </button>
-          <small>
-            Drag across frames on the sheet to pick a run. With a clip chosen,
-            that changes its frames.
-          </small>
         </Section>
         <Section title="Export">
           <button
@@ -477,12 +473,8 @@ export default function SpriteStage({
               )
             }
           >
-            Frames and clips as JSON ↓
+            Frames and clips as JSON
           </button>
-          <small>
-            In the format Aseprite exports, which Unity, Godot and Phaser can
-            import.
-          </small>
         </Section>
         {panel}
       </aside>

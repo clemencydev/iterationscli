@@ -1,11 +1,11 @@
 # iterationscli
 
-A workspace for planning and building a project: a feature map, task board,
+A workspace for planning and building a project: a feature map, ticket board,
 whiteboard, tables and terminal, with a scene builder and asset viewer for games.
 Next.js 16, React 19, Tailwind 4, three.js.
 
 - `/` — marketing page and the entry terminal (Ctrl+Y)
-- `/alpha` — the workspace: feature map, scene builder, assets, tables, terminal, task board, whiteboard, files, annotate, LaTeX, statistics, incoming, history, customize
+- `/alpha` — the workspace: feature map, scene builder, assets, tables, terminal, tickets, whiteboard, files, annotate, LaTeX, statistics, incoming, history, customize
 - `/dashboard` — the signed-in account board
 - `/account` — username, password, sign out and deleting the account
 
@@ -45,9 +45,19 @@ above is not affected; a shared one can start as a copy of it.
   browser (`lib/shared-client.ts`), so it works offline.
 - `app/api/workspaces/*` calls the `ws_*` functions in `supabase/schema.sql`,
   which check who is a member and what they may do.
+- File contents: text sources (`.tex`, `.bib`, …) are part of the Yjs document,
+  so several people type in one file at once (`LatexSource.tsx`). Everything
+  else goes to a private Supabase Storage bucket, sent and fetched by the
+  browser with addresses that `app/api/workspaces/[id]/files` signs after
+  checking who asks (`lib/shared-files.ts`, `hooks/use-shared-files.ts`). The
+  bucket is made on first use. Limits: 50 MB a file, 300 MB a workspace.
+- Who is here and where their pointer is (`lib/presence.ts`,
+  `LiveCursors.tsx`) goes from browser to browser and is never stored. Pointers
+  are sampled at the screen's rate but sent in ten batches a second and played
+  back smoothly; nothing is sent while nobody else is there.
 - Accent, theme, pen and confetti settings stay each person's own.
 
-Imported files are different: only their descriptions (name, folder, ticket,
+In the personal workspace, imported files are different: only their descriptions (name, folder, ticket,
 annotation) live in the workspace. Their contents stay in the browser they were
 imported in (IndexedDB, `lib/file-store.ts`), so on another device a file is
 listed but has nothing to show. [docs/storage-cost-analysis.md](docs/storage-cost-analysis.md)
@@ -67,7 +77,7 @@ Nothing is required to run locally. To turn on accounts and sync:
 | `SUPABASE_URL` | yes | Project URL, `https://<ref>.supabase.co`. `NEXT_PUBLIC_SUPABASE_URL` is also accepted. |
 | `SUPABASE_SERVICE_ROLE_KEY` | recommended | Service role (secret) key. Server only. The schema enables row level security with no policies, so the server routes need this key. `SUPABASE_SECRET_KEY` is also accepted. |
 | `SUPABASE_PUBLISHABLE_KEY` | alternative | Publishable / anon key, used when no service role key is set. Then you must also apply the commented-out "Alternative" grants at the bottom of `supabase/schema.sql`. `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are also accepted. |
-| `SUPABASE_PUBLISHABLE_KEY` (with the service role key) | recommended for sharing | Lets browsers hear about changes in a shared workspace right away through Supabase Realtime. Only change numbers travel that way, never contents. Without it they look every 2 seconds. |
+| `SUPABASE_PUBLISHABLE_KEY` (with the service role key) | recommended for sharing | Lets browsers hear about changes in a shared workspace right away through Supabase Realtime. Also carries pointers and who is here. Without it browsers look for changes every 2 seconds and show no pointers. |
 | `JWT_SECRET` | yes | Long random string that signs the sign-in cookie, e.g. `openssl rand -base64 48`. |
 
 Restart the dev server after changing them. Sign up from the entry terminal
@@ -99,7 +109,10 @@ workspace's accent color.
 - A ticket has a **checklist** (`check add|done|undo|remove`, or in the
   ticket). Its percentage is the share of steps ticked; a completed ticket is
   100%.
-- Every column ends in a **completion bar**: one segment per ticket, each
+- A column can **complete tickets** (its menu, "Completes tickets"): one moved
+  into it is done, one moved out is not. A column called Done does so from the
+  start.
+- Every column has a **completion bar**: one segment per ticket, each
   filled as far as that ticket has come, with the column's average beside it.
   The bar's color is picked beside it or with `column color "Column" #hex`.
 - A **progress node** connects to several columns and shows their completion
@@ -145,7 +158,7 @@ Hidden (`lib/sidebar.ts`, kept per browser; also in Customize).
   Balance, and still is in saved data): each column is typed in, calculated
   (`damage * attacks_per_second`) or filled in steps. The chart draws lines over
   numbered rows (levels) and bars over named ones (enemies). Imports CSV; exports JSON or CSV.
-- **Playtests** (`lib/playtest.ts`): in Annotate, "→ Ticket" beside a comment on
+- **Playtests** (`lib/playtest.ts`): in Annotate, "Make ticket" beside a comment on
   a recording makes a ticket with that frame attached and a button back to the
   moment.
 - **Linked project folder** (`hooks/use-linked-folders.ts`,
@@ -202,7 +215,8 @@ browser. Nothing you write is sent anywhere.
   Ctrl+Enter or Ctrl+S to compile, and it compiles by itself after a pause in
   typing. What TeX reports is read by `parseLog` in `lib/latex.ts` and shown in
   plain words with the line marked. The preview (`PdfView.tsx`, pdf.js) keeps
-  its place across compiles. "Save PDF to Files" puts the PDF beside the
+  its place across compiles. Before compiling, "Formatted"
+  shows the document straight from its source (`lib/tex-html.ts`). "Save PDF to Files" puts the PDF beside the
   document, where it can be tied to a ticket or placed on the whiteboard.
 - **Not there**: XeLaTeX and LuaLaTeX (so no fontspec and no font files of
   your own), Biber (use `backend=bibtex` with biblatex), and anything that
@@ -244,9 +258,9 @@ the visitor's operating system: PowerShell on Windows, zsh on macOS, bash
 elsewhere. `shell powershell|bash|zsh|auto` overrides that per device.
 
 - **Commands** act on the workspace, not the machine: `board` (or `ls`),
-  `task new|show|open|move|done|rename|comment`, `find`, `cd <view>`, `stats`,
+  `ticket new|show|open|move|done|rename|comment`, `find`, `cd <view>`, `stats`,
   `log`, `revert`, `inbox`, `merge`. `help` lists its sections, `help board`
-  or `help task` prints one, `help all` everything. They live in
+  or `help ticket` prints one, `help all` everything. They live in
   `execute` in `lib/alpha.ts`; `cd board` keeps the terminal and shows the
   board beside it.
 - **Keys**: Tab completes commands, subcommands and arguments (again to
@@ -275,7 +289,7 @@ each view is on screen at most once, and the layout is remembered per device.
   arrow keys; double-click evens it out.
 - **Move around**: Ctrl+Shift+U goes to the next open tab (or pane, on a split
   screen), F6 goes to the next pane, X closes the one you are in.
-- **Arrow keys select instead of scrolling**: on the task board they walk the
+- **Arrow keys select instead of scrolling**: on the ticket board they walk the
   tickets (Enter opens, Space completes, Shift+←/→ moves a column); on the
   whiteboard they walk the items and show the selected item's ID.
 - **Undo and redo**: Ctrl+Z and Ctrl+Shift+Z anywhere outside a text field,

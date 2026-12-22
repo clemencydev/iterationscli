@@ -1,6 +1,7 @@
 "use client"
 
 // Small pieces the game views (Assets, Feature map, Scene, Balance) share.
+import Icon from "./Icon"
 import {
   useCallback,
   useEffect,
@@ -214,12 +215,7 @@ export function useBox<T extends HTMLElement>() {
   return [attach, box, element] as const
 }
 
-/** Drawn, because some systems make a blue emoji of the ▶ character. */
-export const PLAY = (
-  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-    <path d="M2 0.5L9 5L2 9.5Z" fill="currentColor" />
-  </svg>
-)
+export const PLAY = <Icon name="play" size={12} />
 
 export const plural = (count: number, word: string) =>
   `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`

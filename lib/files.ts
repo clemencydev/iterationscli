@@ -393,6 +393,17 @@ export function updateFile(
   }
 }
 
+/** Gives a file another name. Leaving out its extension keeps the one it has. */
+export function renameFile(w: Workspace, id: string, name: string): Workspace {
+  const file = (w.files ?? []).find((f) => f.id === id)
+  if (!file) throw new Error("File not found.")
+  const extension = /\.[a-z0-9]+$/i.exec(file.name)?.[0] ?? ""
+  const next = name.trim()
+  return updateFile(w, id, {
+    name: next && !/\.[a-z0-9]+$/i.test(next) ? next + extension : next,
+  })
+}
+
 /** Removes a file from the explorer. Its place on the whiteboard says it is gone. */
 export function deleteFile(w: Workspace, id: string): Workspace {
   const file = (w.files ?? []).find((f) => f.id === id)

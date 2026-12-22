@@ -27,6 +27,7 @@ import {
   isTexFile,
   isTexSource,
   projectFiles,
+  renameFile,
   saveAnnotatedCopy,
   texProjects,
   textMime,
@@ -334,4 +335,18 @@ test("clip and file commands act on the active file in Annotate", () => {
   assert.equal(wbAdded.workspace.objects.at(-1).fileId, teaser.id)
 
   assert.throws(() => execute(w, "clip"), /No file is open in Annotate/)
+})
+
+test("renaming a file keeps its extension when that is left out", () => {
+  const { workspace, id } = addFile(initialWorkspace(), {
+    name: "shot.png",
+    mime: "image/png",
+    size: 1,
+    blob: "b1",
+  })
+  const name = (w) => w.files.find((f) => f.id === id).name
+  assert.equal(name(renameFile(workspace, id, "cover")), "cover.png")
+  assert.equal(name(renameFile(workspace, id, "cover.jpg")), "cover.jpg")
+  assert.throws(() => renameFile(workspace, id, "  "))
+  assert.throws(() => renameFile(workspace, "nope", "x"))
 })

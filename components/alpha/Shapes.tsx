@@ -6,6 +6,7 @@ import type { CSSProperties, ReactNode } from "react"
 import type { Pin, Point, Shape } from "@/lib/annotations"
 import { fileKind, type FileEntry } from "@/lib/files"
 import { useBlobUrl } from "@/lib/file-store"
+import Icon, { type IconName } from "./Icon"
 import styles from "./files.module.css"
 
 /** Shapes are drawn on a canvas 1000 units wide, whatever the picture's size. */
@@ -315,19 +316,19 @@ export async function flattenImage(
   )
 }
 
-export const KIND_GLYPH: Record<ReturnType<typeof fileKind>, string> = {
-  image: "▣",
-  model: "◈",
-  video: "▶",
-  audio: "♪",
-  text: "≡",
-  pdf: "▤",
-  other: "◇",
+export const KIND_ICON: Record<ReturnType<typeof fileKind>, IconName> = {
+  image: "image",
+  model: "cube",
+  video: "play",
+  audio: "sound",
+  text: "lines",
+  pdf: "document",
+  other: "other",
 }
 
 /**
  * A small picture of a file: the image itself with its annotation drawn over
- * it, a rendered picture of a model, or a glyph for everything else.
+ * it, a rendered picture of a model, or an icon for everything else.
  */
 export function FileThumb({
   file,
@@ -373,7 +374,7 @@ export function FileThumb({
       data-kind={kind}
       aria-hidden="true"
     >
-      {KIND_GLYPH[kind]}
+      <Icon name={KIND_ICON[kind]} size="40%" />
     </span>
   )
 }

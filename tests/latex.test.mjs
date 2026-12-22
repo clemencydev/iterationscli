@@ -16,6 +16,7 @@ import {
   parseLog,
   plainText,
   removePackage,
+  renameReferences,
   setFont,
   texEscape,
   wordCount,
@@ -1004,4 +1005,13 @@ test("the installation's duplicate font-map notices are not reported", () => {
     parseLog(log, "main.tex").map((d) => [d.severity, d.line, d.message]),
     [["warning", 12, "Reference 'fig:one' on page 1 undefined on input line 12."]]
   )
+})
+
+test("renaming a file follows it through the source", () => {
+  const source = "\\input{chapters/one}\n\\includegraphics[width=1cm]{shot.png}\n\\input{chapters/one-more}"
+  assert.equal(
+    renameReferences(source, "chapters/one.tex", "chapters/intro.tex"),
+    "\\input{chapters/intro}\n\\includegraphics[width=1cm]{shot.png}\n\\input{chapters/one-more}"
+  )
+  assert.match(renameReferences(source, "shot.png", "cover.png"), /\]\{cover\.png\}/)
 })

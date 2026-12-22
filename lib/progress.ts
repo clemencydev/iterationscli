@@ -177,6 +177,23 @@ export function setColumnColor(
   return { ...w, columnColors: colors }
 }
 
+// ---- Columns that complete tickets --------------------------------------------
+
+/** Whether a ticket put in this column is complete. A column called Done is, unless told otherwise. */
+export const isDoneColumn = (
+  w: Pick<Workspace, "doneColumns">,
+  column: string
+) => w.doneColumns?.[column] ?? /^done$/i.test(column.trim())
+
+export function setDoneColumn(
+  w: Workspace,
+  column: string,
+  done: boolean
+): Workspace {
+  if (!w.columns.includes(column)) throw new Error("Column not found.")
+  return { ...w, doneColumns: { ...w.doneColumns, [column]: done } }
+}
+
 // ---- Nodes -----------------------------------------------------------------
 
 /** Finds a node by exact name, full ID or unique ID prefix. */
@@ -282,9 +299,15 @@ export function renameColumnRefs(
     colors[to] = colors[from]
     delete colors[from]
   }
+  // What the column did stays, also when its name was what decided it.
+  const finishing = { ...(w.doneColumns ?? {}) }
+  delete finishing[from]
+  if (isDoneColumn(w, from) !== isDoneColumn({ doneColumns: finishing }, to))
+    finishing[to] = isDoneColumn(w, from)
   return {
     ...w,
     columnColors: colors,
+    doneColumns: finishing,
     nodes: (w.nodes ?? []).map((n) => ({
       ...n,
       columns: n.columns.map((c) => (c === from ? to : c)),
@@ -296,9 +319,12 @@ export function renameColumnRefs(
 export function dropColumnRefs(w: Workspace, column: string): Workspace {
   const colors = { ...(w.columnColors ?? {}) }
   delete colors[column]
+  const finishing = { ...(w.doneColumns ?? {}) }
+  delete finishing[column]
   return {
     ...w,
     columnColors: colors,
+    doneColumns: finishing,
     nodes: (w.nodes ?? []).map((n) => ({
       ...n,
       columns: n.columns.filter((c) => c !== column),
@@ -322,7 +348,7 @@ export function progressText(w: Workspace) {
   const nodes = (w.nodes ?? []).map((node) => {
     const p = nodeProgress(w, node)
     const columns = nodeColumns(w, node)
-    return `${node.id.slice(0, 8)}  ${node.name}  ${bar(p.percent)} ${p.percent}%  ${p.done}/${p.total} done  ← ${columns.join(" + ") || "no columns"}`
+    return `${node.id.slice(0, 8)}  ${node.name}  ${bar(p.percent)} ${p.percent}%  ${p.done}/${p.total} done  <- ${columns.join(" + ") || "no columns"}`
   })
   return [...lines, ...(nodes.length ? ["", "NODES", ...nodes] : [])].join("\n")
 }

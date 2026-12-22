@@ -156,3 +156,19 @@ test("older workspaces load without the new fields, and stale references are dro
   assert.deepEqual(messy.columnColors, { Backlog: "#abcdef" })
   assert.deepEqual(messy.nodes, [{ id: "n", name: "N", columns: ["Backlog"] }])
 })
+
+test("moving a ticket into a done column completes it, and out of it reopens it", async () => {
+  const { addTask, initialWorkspace, updateTask } = await import("../lib/alpha.ts")
+  const { isDoneColumn, setDoneColumn } = await import("../lib/progress.ts")
+  let w = addTask(initialWorkspace(), "One")
+  const id = w.tasks.at(-1).id
+  const last = w.columns.at(-1)
+  w = setDoneColumn(w, last, true)
+  assert.ok(isDoneColumn(w, last))
+  w = updateTask(w, id, { column: last })
+  assert.equal(w.tasks.at(-1).done, true)
+  assert.ok(w.tasks.at(-1).completed)
+  w = updateTask(w, id, { column: w.columns[0] })
+  assert.equal(w.tasks.at(-1).done, false)
+  assert.throws(() => setDoneColumn(w, "Nowhere", true))
+})

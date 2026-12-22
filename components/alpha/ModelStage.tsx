@@ -3,6 +3,7 @@
 // The model viewer: look around a 3D model, play its animations, see its
 // wireframe, and pin comments to its surface. Loaded on demand, because it
 // brings three.js with it.
+import Icon from "./Icon"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 import * as THREE from "three"
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
@@ -18,7 +19,7 @@ import {
   renderThumb,
   type LoadedModel,
 } from "@/lib/three/load"
-import { Choice, PLAY } from "./game-parts"
+import { Choice } from "./game-parts"
 import styles from "./game.module.css"
 
 type Stage = {
@@ -395,7 +396,7 @@ export default function ModelStage({
             onClick={() => setPlaying(!playing)}
             aria-label={playing ? "Pause animation" : "Play animation"}
           >
-            {playing ? "❚❚" : PLAY}
+            <Icon name={playing ? "pause" : "play"} size={13} />
           </button>
           <select
             aria-label="Animation"

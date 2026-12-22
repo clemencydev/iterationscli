@@ -4301,3 +4301,25 @@ export const TEMPLATES: Template[] = [
     files: main(BLANK),
   },
 ]
+
+/**
+ * The source with every mention of a file changed to its new path: \\input,
+ * \\includegraphics and the like, with or without the file's ending.
+ */
+export function renameReferences(source: string, from: string, to: string) {
+  const bare = (path: string) => path.replace(/\.[^./]+$/, "")
+  return source.replace(
+    /(\\(?:input|include|subfile|includegraphics|includepdf|bibliography|addbibresource|lstinputlisting|verbatiminput)\*?\s*(?:\[[^\]]*\]\s*)?\{)([^}]*)(\})/g,
+    (_, open: string, paths: string, close: string) =>
+      open +
+      paths
+        .split(",")
+        .map((path) => {
+          const [, before, name, after] = /^(\s*(?:\.\/)?)(.*?)(\s*)$/.exec(path)!
+          if (name === from) return before + to + after
+          return name === bare(from) ? before + bare(to) + after : path
+        })
+        .join(",") +
+      close
+  )
+}

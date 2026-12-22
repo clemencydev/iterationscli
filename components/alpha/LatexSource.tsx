@@ -7,12 +7,21 @@
 // reported through onChange, and an outside change to `value` is merged in
 // as a single undoable edit without moving the cursor. Its own edits coming
 // back as `value` are recognised and left alone.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from "react"
 import {
   Annotation,
   Compartment,
   EditorSelection,
   EditorState,
+  Prec,
   StateEffect,
   StateField,
   type Extension,
@@ -65,6 +74,9 @@ import {
   searchKeymap,
 } from "@codemirror/search"
 import { Tag } from "@lezer/highlight"
+import { yCollab, yUndoManagerKeymap } from "y-codemirror.next"
+import type { Awareness } from "y-protocols/awareness"
+import type * as Y from "yjs"
 import styles from "./latex-source.module.css"
 
 export type SourceCompletion = {
@@ -106,6 +118,11 @@ type Props = {
   /** Changes when a different file is shown: resets undo history and scroll. */
   fileKey?: string
   ariaLabel?: string
+  /** Set when others may be typing in it too. */
+  shared?: SharedSource
+  commands?: Ref<SourceCommands>
+  /** Files pasted or dropped into the text. */
+  onFiles?: (files: File[]) => void
 }
 
 // ---- Highlighting ----
@@ -712,10 +729,42 @@ const look = EditorView.theme({
   },
 })
 
+/** Where the caret goes in a piece of text put in by a button. */
+export const CARET = "\u0000"
+/** What the buttons around the editor can do in it. */
+export type SourceCommands = {
+  /** Puts text at the caret; a CARET in it takes the selection. */
+  insert: (text: string) => void
+  /** Rewrites the whole text, touching only what differs. */
+  rewrite: (fn: (text: string) => string) => void
+}
+/** A text several people type in, and where everybody's caret is. */
+export type SharedSource = { text: Y.Text; awareness: Awareness }
+
+/** The one change that turns one text into another. */
+function difference(from: string, to: string) {
+  let start = 0
+  const shortest = Math.min(from.length, to.length)
+  while (start < shortest && from.charCodeAt(start) === to.charCodeAt(start))
+    start++
+  let end = from.length
+  let endNew = to.length
+  while (
+    end > start &&
+    endNew > start &&
+    from.charCodeAt(end - 1) === to.charCodeAt(endNew - 1)
+  ) {
+    end--
+    endNew--
+  }
+  return { from: start, to: end, insert: to.slice(start, endNew) }
+}
+
 /** Marks external changes to the document, so they are not reported back. */
 const external = Annotation.define<boolean>()
 
 type Handlers = {
+  onFiles?: (files: File[]) => void
   onChange: (value: string) => void
   onCompile?: () => void
   onCursorLine?: (line: number) => void
@@ -764,6 +813,9 @@ export default function LatexSource({
   wrap = true,
   fileKey,
   ariaLabel = "LaTeX source",
+  shared,
+  commands,
+  onFiles,
 }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
@@ -772,35 +824,39 @@ export default function LatexSource({
     wrap: new Compartment(),
     label: new Compartment(),
   }))
+  // Once others can type in it, it is a different text to the editor.
+  const docKey = shared ? `${fileKey}+` : fileKey
   const index = useMemo(() => buildIndex(completions ?? []), [completions])
   // The latest props, for the editor's callbacks and for building a fresh
   // editor state. Written after each render, read only from effects and
   // editor callbacks.
   const latest = useRef({
     value,
-    fileKey,
+    fileKey: docKey,
+    shared,
     index,
     diagnostics,
     readOnly,
     wrap,
     ariaLabel,
-    handlers: { onChange, onCompile, onCursorLine } as Handlers,
+    handlers: { onChange, onCompile, onCursorLine, onFiles } as Handlers,
   })
   // Values this editor has reported that may still come back as `value`,
   // oldest first, and the file the editor is showing.
-  const sync = useRef({ fileKey, sent: [] as string[], line: 0 })
+  const sync = useRef({ fileKey: docKey, sent: [] as string[], line: 0 })
   /** Starts a fresh editor state for a different file (set once the editor exists). */
   const restart = useRef<(() => void) | null>(null)
   useLayoutEffect(() => {
     latest.current = {
       value,
-      fileKey,
+      fileKey: docKey,
+      shared,
       index,
       diagnostics,
       readOnly,
       wrap,
       ariaLabel,
-      handlers: { onChange, onCompile, onCursorLine },
+      handlers: { onChange, onCompile, onCursorLine, onFiles },
     }
   })
 
@@ -856,7 +912,6 @@ export default function LatexSource({
       highlightActiveLineGutter(),
       lintGutter(),
       highlightSpecialChars(),
-      history(),
       drawSelection(),
       dropCursor(),
       EditorState.allowMultipleSelections.of(true),
@@ -878,21 +933,40 @@ export default function LatexSource({
       search({ top: true }),
       indexField,
       keys,
-      keymap.of([
-        ...closeBracketsKeymap,
-        ...defaultKeymap,
-        ...searchKeymap,
-        ...historyKeymap,
-      ]),
+      keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap]),
       look,
       report,
+      EditorView.domEventHandlers({
+        paste: (event) => {
+          const files = [...(event.clipboardData?.files ?? [])]
+          if (!files.length || !handlers().onFiles) return false
+          handlers().onFiles!(files)
+          return true
+        },
+        drop: (event, editor) => {
+          const files = [...(event.dataTransfer?.files ?? [])]
+          if (!files.length || !handlers().onFiles) return false
+          event.preventDefault()
+          const at = editor.posAtCoords({ x: event.clientX, y: event.clientY })
+          if (at !== null) editor.dispatch({ selection: { anchor: at } })
+          handlers().onFiles!(files)
+          return true
+        },
+      }),
     ]
 
     const fresh = () => {
       const now = settings()
       return EditorState.create({
-        doc: now.value,
+        doc: now.shared ? now.shared.text.toString() : now.value,
         extensions: [
+          // Undo takes back what was typed here, not what others typed.
+          now.shared
+            ? [
+                yCollab(now.shared.text, now.shared.awareness),
+                Prec.high(keymap.of(yUndoManagerKeymap)),
+              ]
+            : [history(), keymap.of(historyKeymap)],
           extensions,
           compartments.readOnly.of([
             EditorState.readOnly.of(now.readOnly),
@@ -944,10 +1018,12 @@ export default function LatexSource({
   useEffect(() => {
     const editor = view.current
     if (!editor) return
-    if (fileKey !== sync.current.fileKey) {
+    if (docKey !== sync.current.fileKey) {
       restart.current?.()
       return
     }
+    // A shared text keeps itself up to date.
+    if (latest.current.shared) return
     // Our own edit coming back: forget it and everything sent before it.
     const { sent } = sync.current
     const echo = sent.indexOf(value)
@@ -958,30 +1034,58 @@ export default function LatexSource({
     sent.length = 0
     const current = editor.state.doc.toString()
     if (current === value) return
-    // Replace only the part that differs, so the cursor and the rest of the
-    // document stay put, and the change is one step in the undo history.
-    let start = 0
-    const shortest = Math.min(current.length, value.length)
-    while (
-      start < shortest &&
-      current.charCodeAt(start) === value.charCodeAt(start)
-    )
-      start++
-    let endOld = current.length
-    let endNew = value.length
-    while (
-      endOld > start &&
-      endNew > start &&
-      current.charCodeAt(endOld - 1) === value.charCodeAt(endNew - 1)
-    ) {
-      endOld--
-      endNew--
-    }
+    // Only the part that differs, so the cursor and the rest of the document
+    // stay put, and the change is one step in the undo history.
     editor.dispatch({
-      changes: { from: start, to: endOld, insert: value.slice(start, endNew) },
+      changes: difference(current, value),
       annotations: external.of(true),
     })
-  }, [value, fileKey])
+  }, [value, docKey])
+
+  useImperativeHandle(
+    commands,
+    () => ({
+      insert: (text: string) => {
+        const editor = view.current
+        if (!editor || editor.state.readOnly) return
+        let { from, to } = editor.state.selection.main
+        // Nothing shows from the preamble, which is where the caret starts.
+        const start = /\\begin\{document\}(?:\s*\\maketitle)?[^\n]*/.exec(
+          editor.state.doc.toString()
+        )
+        if (start && from === to && from < start.index)
+          from = to = start.index + start[0].length
+        // An environment gets lines of its own, never the end of a comment.
+        const line = editor.state.doc.lineAt(from)
+        if (
+          /^\\(?:begin|(?:sub)*section)\{/.test(text) &&
+          from === to &&
+          line.text.trim()
+        ) {
+          from = to = line.to
+          text = `\n${text.replace(/\n$/, "")}`
+        }
+        const at = text.indexOf(CARET)
+        const picked = editor.state.sliceDoc(from, to)
+        const insert = at < 0 ? text : text.replace(CARET, () => picked)
+        const anchor = from + (at < 0 ? insert.length : at)
+        editor.dispatch({
+          changes: { from, to, insert },
+          selection: { anchor, head: anchor + (at < 0 ? 0 : picked.length) },
+          scrollIntoView: true,
+        })
+        editor.focus()
+      },
+      rewrite: (fn: (text: string) => string) => {
+        const editor = view.current
+        if (!editor || editor.state.readOnly) return
+        const now = editor.state.doc.toString()
+        const next = fn(now)
+        if (next !== now) editor.dispatch({ changes: difference(now, next) })
+      },
+    }),
+    []
+  )
 
   useEffect(() => {
     view.current?.dispatch({ effects: setIndex.of(index) })

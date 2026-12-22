@@ -1,0 +1,74 @@
+/* Other people in a shared workspace: their pointers and their initials. */
+.layer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  width: 100vw;
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: hidden;
+  pointer-events: none;
+}
+.cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: flex-start;
+  opacity: 0;
+  will-change: transform;
+  transition: opacity 0.25s;
+}
+.cursor svg {
+  flex: none;
+  filter: drop-shadow(0 1px 2px #0006);
+}
+.cursor span {
+  margin: 14px 0 0 -4px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--person);
+  color: #fff;
+  font:
+    600 11px/1.5 var(--font-mono),
+    monospace;
+  white-space: nowrap;
+  text-shadow: 0 1px 1px #0005;
+}
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--person);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 0 1px 1px #0005;
+}
+.avatar[data-size="small"] {
+  width: 15px;
+  height: 15px;
+  font-size: 11px;
+}
+.people {
+  display: flex;
+}
+.people button {
+  display: grid;
+  margin: 0 0 0 -6px !important;
+  padding: 2px !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: var(--background) !important;
+}
+.people button:hover {
+  z-index: 1;
+  translate: 0 -1px;
+}
